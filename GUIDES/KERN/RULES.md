@@ -99,6 +99,18 @@ Vor jedem Go-Live: `CHECKLISTS/deploy.checklist.md` abarbeiten. Vollstaendig. Ke
 
 ---
 
+## Usability-Prinzip: "Don't Make Me Think" (Steve Krug)
+
+Ergaenzend zu den 10 Geboten gilt fuer jede UI- und Content-Entscheidung **Krug's First Law of Usability**:
+- **Selbsterklaerende UI:** Jede Seite und jedes Control muss auf den ersten Blick verstaendlich sein — keine Fragezeichen im Kopf der Nutzer (*"Ist das klickbar?"*, *"Wo fange ich an?"*).
+- **Fuer Scannen gestalten:** Nutzer scannen statt zu lesen, waehlen die erste plausible Option (*satisficing*) und probieren sich durch (*muddling through*). Klare visuelle Hierarchie, etablierte Konventionen und eindeutige Klickbarkeit sind Pflicht.
+- **Trunk-Test bestehen:** Auf jeder Unterseite muessen sofort erkennbar sein: Site ID, Page Name, Hauptsektionen, lokale Optionen, "You are here"-Indikator und (falls relevant) Suche.
+- **Gedankenlose Entscheidungen & knappe Copy:** Eindeutige, woertliche Labels statt cleverem Jargon; kein "Happy Talk" und keine Erklaerungs-Anleitungen fuer schlechte UI.
+
+→ Details in `GUIDES/03_EXECUTION/layouting.md` (§7), `GUIDES/03_EXECUTION/tone_of_voice.md` (§5) und `CHECKLISTS/navigation.checklist.md`.
+
+---
+
 ## Entscheidungs-Hierarchie
 
 Wenn Regeln in Konflikt stehen, gilt:
@@ -145,6 +157,9 @@ Wenn etwas schieflaeuft:
 | `100vh` fuer Mobile-Hero | iOS Safari Bug → `100svh` |
 | `font-weight: bold` | → `font-weight: 700` (explizit) |
 | CDN-Scripts ohne SRI-Hash | Sicherheitsrisiko |
+| "Happy Talk" (z.B. *"Willkommen auf unserer Website…"*) | Null Informationswert, blockiert das Scannen → streichen (Krug) |
+| Unklare Klickbarkeit / Mystery-Meat UI | Nutzer muessen raten, was interaktiv ist → klare Affordances & States |
+| Erklaerungsbeduerftige UI statt selbsterklaerender Controls | Niemand liest Anleitungen → UI vereinfachen statt Erklaertext schreiben |
 
 ---
 

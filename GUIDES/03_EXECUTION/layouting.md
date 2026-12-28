@@ -112,3 +112,38 @@ section { padding-block: var(--space-section); }        /* 64 → 120px */
 - **Logical properties** (`padding-block`, `margin-inline`) for i18n/RTL by default.
 
 **Optics over math:** the grid is the base, not the law — large headlines need more space above than below; the last section before the footer needs extra breathing room. Optical adjustment is the final 10 % that separates senior from mid.
+
+---
+
+## 7. Web Usability: "Don't Make Me Think" (Steve Krug)
+Every layout and navigation decision must minimize cognitive load. Follow Steve Krug's core usability principles:
+
+### Krug's First Law of Usability
+* **Self-evident over self-explanatory:** A page should be *self-evident* — obvious at a glance without mental effort (or at minimum *self-explanatory*, requiring only a fraction of a second of thought).
+* **Eliminate question marks:** Every question mark in a user's head (*"Is this clickable?"*, *"Where do I start?"*, *"Why is this called X?"*, *"Is that a button or a badge?"*) adds friction and erodes trust.
+
+### How Users Really Use the Web
+* **Users scan, they don't read:** Visitors glance at pages looking for keywords, headings, and links that match their current goal.
+* **Users satisfice:** They do not evaluate every option to find the optimal choice — they click the first reasonable option that looks close enough.
+* **Users muddle through:** They rarely stop to figure out how an interface works; they try controls until something works and repeat whatever worked once.
+
+### Design Pages for Scanning (Billboard Design 101)
+* **Clear visual hierarchy:** More important elements must be more prominent; logically related elements must be visually grouped; nested elements must be visually contained.
+* **Take advantage of conventions:** Use established web patterns (logo top-left links to home, familiar header/footer navigation, recognizable search/cart/menu icons and standard form controls). Only innovate when the new pattern is demonstrably clearer than the convention.
+* **Clearly defined areas:** Break every page into distinct, scannable zones so users can immediately decide which areas to focus on and which to ignore.
+* **Make it obvious what is clickable:** Interactive elements need unmistakable affordances (distinct button/link styling, clear hover/focus/active states, pointer cursor). Avoid "mystery-meat UI" where users have to hover to discover what is clickable.
+* **Minimize visual noise:** Avoid busy backgrounds, competing focal points, and multiple equal-weight calls to action fighting for attention.
+* **Format content for scanning:** Use plenty of descriptive headings, short paragraphs, bulleted lists, and **bold key terms** so the page can be understood in seconds.
+
+### Navigation & The Trunk Test
+* **Persistent global navigation:** Keep primary navigation consistent across pages, provide unambiguous **"You are here"** indicators (active nav states), and add **breadcrumbs** for deeper hierarchies.
+* **The Trunk Test:** Imagine being dropped onto any arbitrary subpage with no prior context. Within seconds, the layout must answer six questions:
+  1. **What site is this?** (Site ID — logo/brand mark top-left)
+  2. **What page am I on?** (Page Name — prominent heading matching the link clicked)
+  3. **What are the major sections of this site?** (Sections — persistent global nav)
+  4. **What are my options at this level?** (Local Nav — clear sub-navigation or section actions)
+  5. **Where am I in the scheme of things?** ("You are here" — active state, breadcrumbs)
+  6. **How can I search?** (Search — if applicable to the site's scope)
+
+### Mindless, Unambiguous Choices
+* **Clarity beats click count:** The number of clicks to reach a goal matters far less than whether each click is a **mindless, unambiguous choice**. Three effortless clicks always outperform one confusing click that forces the user to stop and think.

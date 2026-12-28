@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { DEFAULT_PARAMS, FontParams, PRESETS, Preset, sanitizeParams } from '../lib/engine/params';
 import { textPath } from '../lib/preview';
+import { CheckIcon } from './Icons';
 
 interface PresetPickerProps {
   current: FontParams;
@@ -29,18 +30,31 @@ export function PresetPicker({ current, onPick }: PresetPickerProps) {
         return (
           <button
             key={preset.id}
+            type="button"
             onClick={() => onPick(preset)}
             aria-pressed={active}
-            className={`flex flex-col items-center justify-between gap-1 rounded-lg border px-2 pt-2 pb-1.5 min-h-[80px] transition-colors ${
-              active ? 'border-primary-300 bg-primary-100' : 'border-neutral-200 bg-white hover:border-primary-200 hover:bg-neutral-50'
+            className={`relative flex flex-col items-center justify-between gap-1.5 rounded-md border px-2 pt-3 pb-2 min-h-[84px] t-press t-hover-lift ${
+              active
+                ? 'border-primary-600 bg-primary-50/70 ring-1 ring-primary-600'
+                : 'border-neutral-200 bg-surface hover:border-neutral-300 hover:bg-surface-subtle'
             }`}
           >
+            {active && (
+              <span
+                className="absolute top-1.5 right-1.5 inline-flex items-center justify-center w-4 h-4 rounded-pill bg-primary-600 text-white"
+                aria-hidden="true"
+              >
+                <CheckIcon className="w-3 h-3" />
+              </span>
+            )}
             {shape && (
               <svg viewBox={`0 0 ${shape.width} ${shape.height}`} className="h-10 w-auto max-w-full" role="img" aria-hidden="true">
                 <path d={shape.d} fill="currentColor" className="text-neutral-900" />
               </svg>
             )}
-            <span className="text-[11px] leading-tight text-neutral-600 text-center">{preset.label}</span>
+            <span className={`text-xs leading-tight text-center font-medium ${active ? 'text-primary-700' : 'text-neutral-600'}`}>
+              {preset.label}
+            </span>
           </button>
         );
       })}

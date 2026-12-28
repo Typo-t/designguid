@@ -1,0 +1,259 @@
+import { SVGProps } from 'react';
+
+export interface IconProps {
+  className?: string;
+}
+
+const baseProps: SVGProps<SVGSVGElement> = {
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.75,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+  'aria-hidden': true,
+};
+
+export function ChevronRightIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+export function CloseIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M18 6L6 18" />
+      <path d="M6 6l12 12" />
+    </svg>
+  );
+}
+
+export function EditIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 113 3L7 19l-4 1 1-4L16.5 3.5z" />
+    </svg>
+  );
+}
+
+export function DownloadIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 3v12" />
+      <path d="M7 10l5 5 5-5" />
+      <path d="M4 19h16" />
+    </svg>
+  );
+}
+
+export function ArchiveIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <rect x="3" y="4" width="18" height="4" rx="1" />
+      <path d="M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8" />
+      <path d="M10 12h4" />
+    </svg>
+  );
+}
+
+export function ShareIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M4 12v7a2 2 0 002 2h12a2 2 0 002-2v-7" />
+      <path d="M16 6l-4-4-4 4" />
+      <path d="M12 2v13" />
+    </svg>
+  );
+}
+
+export function SparkIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z" />
+      <path d="M19 3v3" />
+      <path d="M20.5 4.5h-3" />
+    </svg>
+  );
+}
+
+export function CheckIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M5 13l4 4L19 7" />
+    </svg>
+  );
+}
+
+export function UndoIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M9 14L4 9l5-5" />
+      <path d="M20 20v-7a4 4 0 00-4-4H4" />
+    </svg>
+  );
+}
+
+export function RedoIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M15 14l5-5-5-5" />
+      <path d="M4 20v-7a4 4 0 014-4h12" />
+    </svg>
+  );
+}
+
+export function EyeIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+export function EyeOffIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M17.94 17.94A10.94 10.94 0 0112 19c-6.5 0-10-7-10-7a18.4 18.4 0 015.06-5.94" />
+      <path d="M9.9 4.24A10.94 10.94 0 0112 5c6.5 0 10 7 10 7a18.45 18.45 0 01-2.16 3.19" />
+      <path d="M14.12 14.12a3 3 0 01-4.24-4.24" />
+      <path d="M3 3l18 18" />
+    </svg>
+  );
+}
+
+export function SearchIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M21 21l-4.35-4.35" />
+    </svg>
+  );
+}
+
+export function ArrowLeftIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M19 12H5" />
+      <path d="M12 19l-7-7 7-7" />
+    </svg>
+  );
+}
+
+export function ArrowRightIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M5 12h14" />
+      <path d="M12 5l7 7-7 7" />
+    </svg>
+  );
+}
+
+export function ScissorsIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M20 4L8.12 15.88" />
+      <path d="M14.47 14.48L20 20" />
+      <path d="M8.12 8.12L12 12" />
+    </svg>
+  );
+}
+
+export function LinkIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M10 13a5 5 0 007.54.54l2.92-2.92a5 5 0 00-7.07-7.07l-1.72 1.71" />
+      <path d="M14 11a5 5 0 00-7.54-.54l-2.92 2.92a5 5 0 007.07 7.07l1.71-1.71" />
+    </svg>
+  );
+}
+
+export function RefreshIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M21 12a9 9 0 11-2.64-6.36" />
+      <path d="M21 3v6h-6" />
+    </svg>
+  );
+}
+
+export function AlertIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </svg>
+  );
+}
+
+export function SendIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M22 2L11 13" />
+      <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+    </svg>
+  );
+}
+
+export function SlidersIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M4 21v-7" />
+      <path d="M4 10V3" />
+      <path d="M12 21v-9" />
+      <path d="M12 8V3" />
+      <path d="M20 21v-5" />
+      <path d="M20 12V3" />
+      <path d="M2 14h4" />
+      <path d="M10 8h4" />
+      <path d="M18 16h4" />
+    </svg>
+  );
+}
+
+export function LibraryIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M4 19.5V4.5A1.5 1.5 0 015.5 3H9v18H5.5A1.5 1.5 0 014 19.5z" />
+      <path d="M9 3h5v18H9" />
+      <path d="M14 5l5.5 1.5A1.5 1.5 0 0120.5 8v11.5a1.5 1.5 0 01-1.9 1.45L14 19.5" />
+    </svg>
+  );
+}
+
+export function TypeStudioIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M4 6h16" />
+      <path d="M12 6v14" />
+      <path d="M8 20h8" />
+      <path d="M4 6v2" />
+      <path d="M20 6v2" />
+    </svg>
+  );
+}
+
+export function ResetIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+    </svg>
+  );
+}
+
+export function CopyIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
+    </svg>
+  );
+}

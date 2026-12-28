@@ -33,3 +33,17 @@ This guide defines the brand's verbal identity, copywriting rules, target addres
 * **Behavior:** How does the brand act during contact? (e.g., transparent pricing, direct WhatsApp channel, no long sales pitches).
 * **Attitude:** What does the brand stand for? (e.g., pragmatism, craftsmanship, premium quality).
 * **Lifestyle/Identity:** How does the brand fit into the customer's daily life?
+
+---
+
+## 5. Usability Copy & Microcopy ("Don't Make Me Think" – Steve Krug)
+Good interface copy respects the user's time and removes friction from every scan and click:
+
+* **Omit Needless Words (Krug's Third Law):** Get rid of half the words on each page, then get rid of half of what's left. Fewer words reduce visual noise, make useful content stand out, and keep pages shorter and easier to scan.
+* **Eliminate "Happy Talk":** Cut introductory fluff that conveys zero useful information.
+  - *Don't:* "Welcome to our website! We are proud to offer innovative, tailored solutions for all your needs."
+  - *Do:* Start directly with what the user gets and what they can do next.
+* **Eliminate Instructions:** Nobody reads instructions. If a UI control, form, or workflow needs a paragraph of explanation, **redesign the UI so it is self-evident**. When brief guidance is genuinely unavoidable, keep it concise, contextual, and inline right next to the control.
+* **Clear, Literal Labels over Clever Jargon:** Use obvious, domain-standard labels for navigation items, buttons, and headings instead of cute marketing names, puns, or internal acronyms.
+  - *Do:* "Pricing", "Services", "Contact", "Book a Call"
+  - *Don't:* "Investment Matrix", "Craft Hub", "Let's Connect!", "QuickSync™"

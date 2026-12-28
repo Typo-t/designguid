@@ -75,6 +75,7 @@
 | Layouting, grids & information flow | `GUIDES/03_EXECUTION/layouting.md` |
 | AI Image prompt engineering | `GUIDES/03_EXECUTION/ai_prompts.md` |
 | Tone of voice, address & antagonists | `GUIDES/03_EXECUTION/tone_of_voice.md` |
+| Social Media Posts & Content Pillars | `GUIDES/03_EXECUTION/social_media.md` |
 | Motion, scroll-reveal & transitions | `GUIDES/03_EXECUTION/motion_interaction.md` |
 
 ### TECHNICAL (Security, SEO, Legal)

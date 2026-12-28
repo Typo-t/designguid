@@ -1,6 +1,7 @@
 import { DEFAULT_PARAMS, FontParams, PARAM_SPECS, ParamSpec, SERIF_STYLES, SerifStyle } from '../lib/engine/params';
 import { PREVIEW_FAMILY } from './PreviewCard';
 import { Disclosure } from './Disclosure';
+import { ResetIcon } from './Icons';
 
 interface TuneControlsProps {
   params: FontParams;
@@ -14,9 +15,11 @@ const fmt = (v: number, step: number) => (step < 1 ? v.toFixed(2) : String(Math.
 function Slider({ spec, value, onChange }: { spec: ParamSpec; value: number; onChange: (v: number) => void }) {
   return (
     <label className="block">
-      <div className="flex justify-between text-sm text-neutral-700 mb-0.5">
+      <div className="flex items-center justify-between text-sm text-neutral-800 mb-0.5">
         <span className="font-medium">{spec.label}</span>
-        <span className="font-mono text-xs text-neutral-400">{fmt(value, spec.step)}</span>
+        <span className="font-mono text-xs font-medium tabular-nums text-neutral-600 bg-neutral-100 px-1.5 py-0.5 rounded-sm">
+          {fmt(value, spec.step)}
+        </span>
       </div>
       <input
         type="range"
@@ -26,9 +29,9 @@ function Slider({ spec, value, onChange }: { spec: ParamSpec; value: number; onC
         value={value}
         onChange={(e) => onChange(parseFloat(e.target.value))}
         aria-label={spec.label}
-        className="w-full accent-primary-300"
+        className="w-full"
       />
-      <div className="flex justify-between text-[11px] text-neutral-400 -mt-1">
+      <div className="flex justify-between text-xs text-neutral-500 -mt-1">
         <span>{spec.low}</span>
         <span>{spec.high}</span>
       </div>
@@ -37,8 +40,10 @@ function Slider({ spec, value, onChange }: { spec: ParamSpec; value: number; onC
 }
 
 const segmented = (active: boolean) =>
-  `flex-1 px-3 py-2 min-h-[44px] rounded-md text-sm font-medium transition-colors ${
-    active ? 'bg-primary-300 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+  `flex-1 px-2.5 py-2 min-h-[48px] rounded-sm text-xs sm:text-sm font-medium t-press ${
+    active
+      ? 'bg-neutral-900 hover:bg-neutral-800 text-neutral-50 shadow-elevation-1'
+      : 'text-neutral-700 hover:bg-surface/80 hover:text-neutral-900'
   }`;
 
 export function TuneControls({ params, onChange }: TuneControlsProps) {
@@ -50,7 +55,7 @@ export function TuneControls({ params, onChange }: TuneControlsProps) {
     <div className="space-y-4">
       {/* Keeps the result in view while scrolling through the sliders on small screens */}
       <div
-        className="lg:hidden sticky top-0 z-10 -mx-4 px-4 py-1.5 bg-white/95 backdrop-blur border-y border-neutral-200 whitespace-nowrap overflow-hidden text-ellipsis text-neutral-900"
+        className="lg:hidden sticky top-0 z-10 -mx-4 px-4 py-1.5 bg-surface/95 backdrop-blur border-y border-neutral-200 whitespace-nowrap overflow-hidden text-ellipsis text-neutral-900"
         style={{ fontFamily: `"${PREVIEW_FAMILY}"`, fontSize: '28px', lineHeight: 1.3 }}
         aria-hidden="true"
       >
@@ -64,10 +69,16 @@ export function TuneControls({ params, onChange }: TuneControlsProps) {
       </div>
 
       <div>
-        <p className="text-sm font-medium text-neutral-700 mb-1">Serifs</p>
-        <div className="grid grid-cols-4 gap-2">
+        <p className="text-sm font-medium text-neutral-800 mb-1.5">Serifs</p>
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-md bg-neutral-100 border border-neutral-200">
           {SERIF_STYLES.map((st) => (
-            <button key={st} onClick={() => onChange({ ...params, serif: st })} aria-pressed={params.serif === st} className={segmented(params.serif === st)}>
+            <button
+              key={st}
+              type="button"
+              onClick={() => onChange({ ...params, serif: st })}
+              aria-pressed={params.serif === st}
+              className={segmented(params.serif === st)}
+            >
               {SERIF_LABEL[st]}
             </button>
           ))}
@@ -84,27 +95,40 @@ export function TuneControls({ params, onChange }: TuneControlsProps) {
             ))}
           </div>
           <div>
-            <p className="text-sm font-medium text-neutral-700 mb-1">Stroke ends</p>
-            <div className="grid grid-cols-2 gap-2">
+            <p className="text-sm font-medium text-neutral-800 mb-1.5">Stroke ends</p>
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-md bg-neutral-100 border border-neutral-200">
               {(['flat', 'round'] as const).map((t) => (
-                <button key={t} onClick={() => onChange({ ...params, terminal: t })} aria-pressed={params.terminal === t} className={segmented(params.terminal === t)}>
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => onChange({ ...params, terminal: t })}
+                  aria-pressed={params.terminal === t}
+                  className={segmented(params.terminal === t)}
+                >
                   {t === 'flat' ? 'Flat cut' : 'Round'}
                 </button>
               ))}
             </div>
           </div>
-          <label className="flex items-center gap-3 min-h-[44px] text-sm text-neutral-700 cursor-pointer">
-            <input type="checkbox" checked={params.mono} onChange={(e) => onChange({ ...params, mono: e.target.checked })} className="accent-primary-300 w-5 h-5" />
-            Monospaced (every letter the same width)
+          <label className="flex items-center gap-3 min-h-[48px] px-3 py-2 rounded-md border border-neutral-200 bg-surface-subtle hover:bg-neutral-100/70 text-sm font-medium text-neutral-800 cursor-pointer transition-colors">
+            <input
+              type="checkbox"
+              checked={params.mono}
+              onChange={(e) => onChange({ ...params, mono: e.target.checked })}
+              className="accent-primary-600 w-5 h-5 rounded-sm cursor-pointer"
+            />
+            <span>Monospaced (every letter the same width)</span>
           </label>
         </div>
       </Disclosure>
 
       <button
+        type="button"
         onClick={() => onChange(DEFAULT_PARAMS)}
-        className="text-sm text-neutral-500 hover:text-neutral-900 underline min-h-[44px]"
+        className="inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-md bg-surface hover:bg-neutral-50 text-neutral-800 border border-neutral-300 text-sm font-medium t-press"
       >
-        Reset all settings
+        <ResetIcon className="w-4 h-4 text-neutral-600 shrink-0" />
+        <span>Reset all settings</span>
       </button>
     </div>
   );

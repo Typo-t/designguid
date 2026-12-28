@@ -55,19 +55,42 @@ Prüfe alle Animationen auf dieser Seite
 
 ## Empfohlene Easing-Werte
 
+Abgestimmt auf die zentralen `:root`-Tokens in `GUIDES/KERN/design-tokens-mini.md`:
+
 ```css
-/* Einsteigen – schnell starten, langsam enden */
---ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+/* Standard / Organisch (transitions.dev & Framework-Default) */
+--ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
 
-/* Aussteigen – langsam starten, schnell enden */
---ease-in: cubic-bezier(0.7, 0, 0.84, 0);
-
-/* Beide Richtungen */
---ease-in-out: cubic-bezier(0.87, 0, 0.13, 1);
-
-/* Overshoot / Spring */
+/* Overshoot / Spring (Clicks, Badges, Hover-Stacks) */
 --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+/* Ergänzende Kurven für Spezialfälle */
+--ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+--ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+--ease-in-out: cubic-bezier(0.87, 0, 0.13, 1);
 ```
+
+---
+
+## transitions.dev (Free Tier)
+
+Standardisierte, framework-agnostische CSS-Transition-Primitives aus `github.com/Jakubantalik/transitions.dev` (**nur Free Tier** im Framework standardisiert; Pro/Paid-Assets nicht erforderlich).
+
+**Free CLI (kein Account, kein API-Key):**
+```bash
+npx transitions-dev list          # Verfügbare Transitions auflisten
+npx transitions-dev add <name>    # Einzelnes Free-Primitive hinzufügen
+npx transitions-dev add --free    # Alle Free-Primitives installieren
+```
+
+**Konventionen & Token-Alignment:**
+- **Zentrale `:root`-Tokens:** Keine Ad-hoc-Werte — immer `--ease-smooth-out`, `--ease-spring`, `--dur-fast` (`150ms`), `--dur-base` (`250ms`), `--dur-slow` (`400ms`) und Komponenten-Tokens (`--modal-open-dur`, `--dropdown-open-dur`, `--resize-dur`, `--shake-dur` etc.) aus `GUIDES/KERN/design-tokens-mini.md` nutzen.
+- **Asymmetrisches Timing:** Open/Enter (`200–300ms`, `--ease-smooth-out`) länger als Close/Exit (`150ms`).
+- **Namespace `t-*`:** Kollisionsfreie Klassen (`.t-modal`, `.t-dropdown`, `.t-card-resize`, `.t-icon-swap`, `.t-shake` etc.), direkt nutzbar in Vanilla CSS, React und Tailwind.
+- **Barrierefreiheit:** Jedes `t-*`-Primitive erfordert einen `@media (prefers-reduced-motion: reduce)`-Guard für sofortige, layout-stabile Zustandswechsel.
+- **Lizenz:** Frei für unbegrenzte persönliche und kommerzielle Endprodukte; die Bibliothek selbst darf nicht als konkurrierendes Animations-Kit weiterverkauft/repackaged werden.
+
+→ Vollständiger Katalog der 12 Free-Kern-Primitives + Copy-Ready CSS-Patterns: `GUIDES/03_EXECUTION/motion_interaction.md`.
 
 ---
 
@@ -75,13 +98,13 @@ Prüfe alle Animationen auf dieser Seite
 
 | Element | Dauer | Easing |
 |---|---|---|
-| Button Hover | 120ms | ease-out |
-| Modal öffnen | 300ms | ease-spring |
-| Modal schließen | 200ms | ease-in |
-| Tooltip | 150ms | ease-out |
-| Seitenübergang | 500ms | ease-in-out |
-| Skeleton → Content | 400ms | ease-out |
-| Scroll-Animation | 600ms | ease-out |
+| Button Hover | 120ms | `--ease-smooth-out` |
+| Dropdown öffnen / schließen | `200ms` / `150ms` | `--ease-smooth-out` |
+| Modal öffnen / schließen | `250ms` / `150ms` | `--ease-smooth-out` |
+| Tooltip | `150ms` (`--dur-fast`) | `--ease-smooth-out` |
+| Seitenübergang | `400–500ms` | `--ease-smooth-out` |
+| Skeleton → Content | `400ms` (`--dur-slow`) | `--ease-smooth-out` |
+| Scroll-Animation | `600ms` | `--ease-smooth-out` |
 
 ---
 

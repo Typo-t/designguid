@@ -103,9 +103,35 @@
 .bento-card     { aspect-ratio: 3 / 2; }
 ```
 
+## Motion (transitions.dev Free Tier)
+
+```css
+/* Easing */
+--ease-smooth-out:    cubic-bezier(0.22, 1, 0.36, 1);
+--ease-spring:        cubic-bezier(0.34, 1.56, 0.64, 1);
+
+/* Dauer-Skala (asymmetrisch: Open > Close) */
+--dur-fast:           150ms;  /* Close/Exit, Micro-Feedback */
+--dur-base:           250ms;  /* Open, Modals, Panels       */
+--dur-slow:           400ms;  /* Digit Flips, Error Shakes  */
+
+/* Komponenten-Tokens */
+--resize-dur:         300ms;
+--dropdown-open-dur:  200ms;
+--dropdown-close-dur: 150ms;
+--modal-open-dur:     250ms;
+--modal-close-dur:    150ms;
+--modal-scale:        0.96;
+--digit-dur:          500ms;
+--digit-stagger:      40ms;
+--digit-blur:         4px;
+--shake-dur:          400ms;
+```
+
 ## Kern-Regeln (nicht verhandelbar)
 
 - Kein Magic Number – immer Token verwenden
+- Motion: nur `:root`-Tokens + `t-*`-Klassen, immer `@media (prefers-reduced-motion: reduce)`
 - Spacing: `gap` für Rhythmus, Margins nur als Ausnahme (einseitig, `margin-block-start`)
 - Section-Abstand ≈ 2× größter Innen-Abstand (Gestalt-Gruppierung ohne Trennlinien)
 - Textspalte max `65ch`; Sektionen fluid via `--space-section`

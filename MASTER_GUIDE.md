@@ -643,6 +643,41 @@ section { padding-block: var(--space-section); }        /* 64 → 120px */
 
 **Optics over math:** the grid is the base, not the law — large headlines need more space above than below; the last section before the footer needs extra breathing room. Optical adjustment is the final 10 % that separates senior from mid.
 
+---
+
+## 7. Web Usability: "Don't Make Me Think" (Steve Krug)
+Every layout and navigation decision must minimize cognitive load. Follow Steve Krug's core usability principles:
+
+### Krug's First Law of Usability
+* **Self-evident over self-explanatory:** A page should be *self-evident* — obvious at a glance without mental effort (or at minimum *self-explanatory*, requiring only a fraction of a second of thought).
+* **Eliminate question marks:** Every question mark in a user's head (*"Is this clickable?"*, *"Where do I start?"*, *"Why is this called X?"*, *"Is that a button or a badge?"*) adds friction and erodes trust.
+
+### How Users Really Use the Web
+* **Users scan, they don't read:** Visitors glance at pages looking for keywords, headings, and links that match their current goal.
+* **Users satisfice:** They do not evaluate every option to find the optimal choice — they click the first reasonable option that looks close enough.
+* **Users muddle through:** They rarely stop to figure out how an interface works; they try controls until something works and repeat whatever worked once.
+
+### Design Pages for Scanning (Billboard Design 101)
+* **Clear visual hierarchy:** More important elements must be more prominent; logically related elements must be visually grouped; nested elements must be visually contained.
+* **Take advantage of conventions:** Use established web patterns (logo top-left links to home, familiar header/footer navigation, recognizable search/cart/menu icons and standard form controls). Only innovate when the new pattern is demonstrably clearer than the convention.
+* **Clearly defined areas:** Break every page into distinct, scannable zones so users can immediately decide which areas to focus on and which to ignore.
+* **Make it obvious what is clickable:** Interactive elements need unmistakable affordances (distinct button/link styling, clear hover/focus/active states, pointer cursor). Avoid "mystery-meat UI" where users have to hover to discover what is clickable.
+* **Minimize visual noise:** Avoid busy backgrounds, competing focal points, and multiple equal-weight calls to action fighting for attention.
+* **Format content for scanning:** Use plenty of descriptive headings, short paragraphs, bulleted lists, and **bold key terms** so the page can be understood in seconds.
+
+### Navigation & The Trunk Test
+* **Persistent global navigation:** Keep primary navigation consistent across pages, provide unambiguous **"You are here"** indicators (active nav states), and add **breadcrumbs** for deeper hierarchies.
+* **The Trunk Test:** Imagine being dropped onto any arbitrary subpage with no prior context. Within seconds, the layout must answer six questions:
+  1. **What site is this?** (Site ID — logo/brand mark top-left)
+  2. **What page am I on?** (Page Name — prominent heading matching the link clicked)
+  3. **What are the major sections of this site?** (Sections — persistent global nav)
+  4. **What are my options at this level?** (Local Nav — clear sub-navigation or section actions)
+  5. **Where am I in the scheme of things?** ("You are here" — active state, breadcrumbs)
+  6. **How can I search?** (Search — if applicable to the site's scope)
+
+### Mindless, Unambiguous Choices
+* **Clarity beats click count:** The number of clicks to reach a goal matters far less than whether each click is a **mindless, unambiguous choice**. Three effortless clicks always outperform one confusing click that forces the user to stop and think.
+
 
 ================================================================================
 FILE: GUIDES/03_EXECUTION/logo.md
@@ -695,9 +730,13 @@ This guide defines motion principles, scroll-reveal mechanics, interactive hover
 
 ## 1. Motion Principles
 * **Purpose-Driven:** Movement must guide the eye or provide visual feedback. Never animate purely for decoration.
-* **Organic Easing:** Standard transitions use a custom cubic-bezier curves mimicking physical momentum rather than linear mechanical speed:
-  - Default curve: `cubic-bezier(0.22, 1, 0.36, 1)` (organisch / out-quint)
-  - Spring curve: `cubic-bezier(0.34, 1.56, 0.64, 1)` (für Button clicks)
+* **Centralized Tokens:** Never hardcode ad-hoc durations or easing curves. Always reference `:root` motion tokens from `GUIDES/KERN/design-tokens-mini.md`.
+* **Organic Easing:** Standard transitions use custom cubic-bezier curves mimicking physical momentum rather than linear mechanical speed:
+  - Default curve (`--ease-smooth-out`): `cubic-bezier(0.22, 1, 0.36, 1)` (organisch / out-quint)
+  - Spring curve (`--ease-spring`): `cubic-bezier(0.34, 1.56, 0.64, 1)` (for button clicks, badge pops, interactive hover springs)
+* **Asymmetric Open/Close Timing:** Enter/open animations are slightly longer (`200–300ms`) with `--ease-smooth-out` so changes feel deliberate; exit/close animations are snappier (`150ms`) so the UI stays responsive.
+* **Namespaced & Framework-Agnostic:** Prefix reusable transition classes with `t-*` (e.g., `.t-modal`, `.t-dropdown`, `.t-card-resize`, `.t-icon-swap`, `.t-shake`) to avoid style collisions across vanilla HTML/CSS, React, Tailwind, etc.
+* **Reduced Motion First:** Every transition primitive must include a `@media (prefers-reduced-motion: reduce)` guard so reduced-motion users get instant, layout-safe state changes.
 
 ---
 
@@ -759,8 +798,210 @@ document.querySelectorAll('[data-reveal]').forEach((el) => {
 
 ---
 
-## 4. UX Verification Checklist
-- [ ] Motion is completely disabled if the user prefers reduced motion.
+## 4. Standardized Motion Tokens & transitions.dev (Free Tier)
+
+This framework standardizes the **Free Tier** of [`transitions.dev`](https://github.com/Jakubantalik/transitions.dev) (by Jakub Antalik) for reusable UI state transitions.
+
+> **Tier & License Note:** Only the **Free tier** is standardized here (Paid/Pro assets are intentionally excluded). Free-tier transitions are licensed for unlimited personal and commercial end-products, provided the library itself is not repackaged or resold as a competing animation kit.
+
+### Free CLI (No Account / No API Key Required)
+```bash
+npx transitions-dev list          # List available transition primitives
+npx transitions-dev add <name>    # Copy a single free transition into your project
+npx transitions-dev add --free    # Copy all free transitions at once
+```
+
+### Architecture Conventions
+- **Centralized `:root` Tokens:** All durations, easings, scales, and blur offsets live on `:root` (mirrored in `GUIDES/KERN/design-tokens-mini.md`). Never hardcode ad-hoc values.
+- **Namespaced Classes (`t-*`):** Every primitive uses a `t-` prefix (`.t-modal`, `.t-dropdown`, `.t-card-resize`, `.t-icon-swap`, `.t-shake`, etc.) to prevent CSS collisions.
+- **Framework-Agnostic CSS:** Works identically in vanilla HTML/CSS, React, Tailwind, or any component framework.
+- **Built-in Reduced Motion:** Every primitive pairs its animation with `@media (prefers-reduced-motion: reduce)` for instant, layout-safe state changes.
+
+### `:root` Motion Tokens
+```css
+:root {
+  /* Shared organic easings */
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* Asymmetric duration scale (open > close) */
+  --dur-fast: 150ms;  /* close/exit states, quick micro-feedback */
+  --dur-base: 250ms;  /* open states, modals, panels */
+  --dur-slow: 400ms;  /* complex transitions, digit flips, error shakes */
+
+  /* Component-specific tokens */
+  --resize-dur: 300ms;
+  --dropdown-open-dur: 200ms;
+  --dropdown-close-dur: 150ms;
+  --modal-open-dur: 250ms;
+  --modal-close-dur: 150ms;
+  --modal-scale: 0.96;
+  --digit-dur: 500ms;
+  --digit-stagger: 40ms;
+  --digit-blur: 4px;
+  --shake-dur: 400ms;
+}
+```
+
+---
+
+## 5. Core Free Transition Primitives Catalog
+
+| # | Primitive (`transitions.dev`) | Class Prefix | Behavior & Use Case |
+|---|---|---|---|
+| 1 | `card-resize` | `.t-card-resize` | Smooth width/height container resizing on state or layout change |
+| 2 | `number-pop-in` | `.t-number-pop` | Digit flip with vertical blur & per-digit stagger (`--digit-dur`, `--digit-stagger`, `--digit-blur`) |
+| 3 | `notification-badge` | `.t-badge` | Diagonal slide-in with spring dot pop (`--ease-spring`) |
+| 4 | `text-states-swap` | `.t-text-swap` | Vertical in-place text state swap (e.g., Copy → Copied) with subtle blur |
+| 5 | `menu-dropdown` | `.t-dropdown` | Origin-aware scaling open/close (`transform-origin` anchored to trigger) |
+| 6 | `modal` | `.t-modal` | Centered scale-up (`0.96 → 1`) on open (`250ms`), faster scale-down on close (`150ms`) |
+| 7 | `panel-reveal` | `.t-panel` | Off-canvas / side panel slide with subtle cross-blur |
+| 8 | `page-side-by-side` | `.t-page-slide` | Directional forward/backward slide for multi-step flows or list-to-detail views |
+| 9 | `icon-swap` | `.t-icon-swap` | In-place icon cross-fade with scale & subtle blur |
+| 10 | `success-check` | `.t-success-check` | Confirmation checkmark with fade, subtle rotate, blur, and SVG stroke draw |
+| 11 | `avatar-group-hover` | `.t-avatar-group` | Interactive stack where hovered item springs up and neighbors yield |
+| 12 | `error-state-shake` | `.t-shake` | Horizontal input shake for validation errors with auto-revert |
+
+Additional free UI patterns available via the same `t-*` convention and `:root` tokens: **tooltips**, **sliding tabs**, **skeleton loaders**, **shimmer**, **accordions**, **toasts**, and **toggles**.
+
+### Copy-Ready CSS Patterns (Essential UI States)
+
+```css
+/* 1. Modal — asymmetric open (250ms) / close (150ms), scale 0.96 -> 1 */
+.t-modal {
+  opacity: 0;
+  transform: scale(var(--modal-scale));
+  pointer-events: none;
+  transition: opacity var(--modal-close-dur) var(--ease-smooth-out),
+              transform var(--modal-close-dur) var(--ease-smooth-out);
+}
+.t-modal[data-state="open"] {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+  transition: opacity var(--modal-open-dur) var(--ease-smooth-out),
+              transform var(--modal-open-dur) var(--ease-smooth-out);
+}
+
+/* 2. Menu Dropdown — origin-aware scaling open/close */
+.t-dropdown {
+  opacity: 0;
+  transform: scale(0.94);
+  transform-origin: var(--dropdown-origin, top right);
+  pointer-events: none;
+  transition: opacity var(--dropdown-close-dur) var(--ease-smooth-out),
+              transform var(--dropdown-close-dur) var(--ease-smooth-out);
+}
+.t-dropdown[data-state="open"] {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+  transition: opacity var(--dropdown-open-dur) var(--ease-smooth-out),
+              transform var(--dropdown-open-dur) var(--ease-smooth-out);
+}
+
+/* 3. Card Resize — smooth container dimension change */
+.t-card-resize {
+  overflow: hidden;
+  transition: width var(--resize-dur) var(--ease-smooth-out),
+              height var(--resize-dur) var(--ease-smooth-out);
+}
+
+/* 4. Panel Reveal — off-canvas slide with subtle cross-blur */
+.t-panel {
+  opacity: 0;
+  filter: blur(4px);
+  transform: translateX(100%);
+  pointer-events: none;
+  transition: transform var(--dur-fast) var(--ease-smooth-out),
+              opacity var(--dur-fast) var(--ease-smooth-out),
+              filter var(--dur-fast) var(--ease-smooth-out);
+}
+.t-panel[data-state="open"] {
+  opacity: 1;
+  filter: blur(0);
+  transform: translateX(0);
+  pointer-events: auto;
+  transition: transform var(--dur-base) var(--ease-smooth-out),
+              opacity var(--dur-base) var(--ease-smooth-out),
+              filter var(--dur-base) var(--ease-smooth-out);
+}
+
+/* 5. Icon Swap & Text State Swap — in-place cross-fade with scale/blur */
+.t-icon-swap,
+.t-text-swap {
+  transition: opacity var(--dur-fast) var(--ease-smooth-out),
+              transform var(--dur-fast) var(--ease-smooth-out),
+              filter var(--dur-fast) var(--ease-smooth-out);
+}
+.t-icon-swap[data-state="exiting"] {
+  opacity: 0;
+  transform: scale(0.8);
+  filter: blur(2px);
+}
+.t-text-swap[data-state="exiting"] {
+  opacity: 0;
+  transform: translateY(-6px);
+  filter: blur(2px);
+}
+
+/* 6. Success Check — fade, subtle rotate, blur + SVG stroke draw */
+.t-success-check {
+  animation: t-check-in var(--dur-base) var(--ease-smooth-out) both;
+}
+.t-success-check path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: t-check-draw var(--dur-base) var(--ease-smooth-out) 60ms forwards;
+}
+@keyframes t-check-in {
+  from { opacity: 0; transform: scale(0.85) rotate(-8deg); filter: blur(2px); }
+  to   { opacity: 1; transform: scale(1) rotate(0); filter: blur(0); }
+}
+@keyframes t-check-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+/* 7. Avatar Group Hover — hovered item springs up, neighbors yield */
+.t-avatar-group > * {
+  transition: transform var(--dur-base) var(--ease-spring);
+}
+.t-avatar-group > *:hover {
+  transform: translateY(-4px) scale(1.08);
+  z-index: 2;
+}
+.t-avatar-group > *:hover + * {
+  transform: translateX(6px);
+}
+
+/* 8. Error State Shake — horizontal validation feedback with auto-revert */
+.t-shake[data-state="error"] {
+  animation: t-shake var(--shake-dur) var(--ease-smooth-out);
+}
+@keyframes t-shake {
+  0%, 100% { transform: translateX(0); }
+  20%      { transform: translateX(-6px); }
+  40%      { transform: translateX(6px); }
+  60%      { transform: translateX(-4px); }
+  80%      { transform: translateX(4px); }
+}
+
+/* Mandatory Reduced-Motion Guard for all t-* primitives */
+@media (prefers-reduced-motion: reduce) {
+  [class*="t-"],
+  [class*="t-"] * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    filter: none !important;
+  }
+}
+```
+
+---
+
+## 6. UX Verification Checklist
+- [ ] Motion is completely disabled or instant/layout-safe if the user prefers reduced motion.
   ```css
   @media (prefers-reduced-motion: reduce) {
     [data-reveal] {
@@ -770,12 +1011,14 @@ document.querySelectorAll('[data-reveal]').forEach((el) => {
     }
   }
   ```
+- [ ] All durations and easings come from `:root` motion tokens (no ad-hoc magic numbers) and follow asymmetric open (`200–300ms`) vs. close (`150ms`) timing.
+- [ ] Reusable transitions use the `t-*` namespace and only Free-tier `transitions.dev` primitives.
 - [ ] No animations trigger layout shifts (CLS) that hurt performance scores.
 - [ ] Interactive elements (buttons, links) have active press-scaling states (`transform: scale(0.96)`) for immediate physical feedback.
 
 ---
 
-## 5. State of the Art 2026 (View Transitions & Scroll-driven)
+## 7. State of the Art 2026 (View Transitions & Scroll-driven)
 Modern, GPU-friendly motion without heavy JS:
 - **View Transitions API:** animate state/route changes so shared elements move *through* the transition instead of hard-cutting (`document.startViewTransition(...)`; cross-document transitions via `@view-transition`). This is the primary tool for premium page-level continuity.
 - **Scroll-driven animations (CSS):** use `animation-timeline: view()` / `scroll()` for reveal and parallax instead of `IntersectionObserver`/scroll listeners where supported — runs off the main thread.
@@ -791,6 +1034,98 @@ Modern, GPU-friendly motion without heavy JS:
   }
 }
 ```
+
+
+================================================================================
+FILE: GUIDES/03_EXECUTION/social_media.md
+================================================================================
+
+# Deliverables: Social Media Posts & Content Pillars
+
+This guide defines the content pillars (**Content Arten**), post structure, visual brand rules, and quality checks for high-performing, brand-consistent social media posts.
+
+---
+
+## 1. Die 4 Content-Arten (Content Pillars)
+
+Every social media post should serve one clear strategic pillar. Rotate intentionally across all four types so your audience trusts you as a person, learns from you, shifts their mindset, and recognizes why you are different:
+
+### 1. Storytelling / Personality
+* **Goal:** *Make them buy into you.*
+* **Approach:** Erzähle über dein Leben, deinen Alltag, echte Projekte, Fehler und deine Learnings – **sei relatable**.
+* **Why it works:** Menschen kaufen von Menschen, denen sie vertrauen. Persönliche Erfahrungen bauen Nähe und Wiedererkennung auf, die reine Fakten nie erreichen.
+* **Examples:** Behind-the-Scenes eines Projekts, ein ehrliches Learning aus einem gescheiterten Versuch, ein Wendepunkt im Business.
+
+### 2. Education
+* **Goal:** Direkter, sofort umsetzbarer Mehrwert.
+* **Approach:** **Einfache Steps**, die deine Audience sofort implementieren kann (keine abstrakte Theorie).
+* **Why it works:** Beweist Kompetenz durch Nutzen („Show, don't tell“). Wer dank deiner kostenlosen Tipps ein erstes Ergebnis erzielt, vertraut dir bei größeren Projekten.
+* **Examples:** 3-Schritte-Checkliste, Vorher/Nachher-Breakdown, Mini-Framework, konkrete Do/Don't-Vergleiche.
+
+### 3. Beliefs
+* **Goal:** **Verändere, was deine Audience über ihre Transformation glaubt.**
+* **Approach:** Hinterfrage limitierende Glaubenssätze, verbreitete Branchen-Mythen oder falsche Annahmen deiner Zielgruppe – und zeige den neuen, besseren Weg.
+* **Why it works:** Bevor jemand kauft oder handelt, muss sich sein Weltbild verschieben („Oh, ich dachte immer X, aber eigentlich liegt es an Y“).
+* **Examples:** „Warum mehr Features deine Conversion senken“, „Du brauchst kein Redesign, sondern eine klare Botschaft“, Gegenüberstellung *Alter Weg vs. Neuer Weg*.
+
+### 4. Identity
+* **Goal:** **Zeige deine Werte und Prinzipien – und warum du anders bist.**
+* **Approach:** Positioniere dich klar für deine Standards und gegen Branchen-Antagonisten (vgl. `GUIDES/03_EXECUTION/tone_of_voice.md` → *Position against Antagonists*).
+* **Why it works:** Polarisiert gesund: zieht Wunschkunden magnetisch an und filtert unpassende Anfragen frühzeitig aus.
+* **Examples:** „Warum wir niemals Templates verkaufen“, „Unsere 3 nicht verhandelbaren Design-Regeln“, klare Haltung zu Qualität, Transparenz oder Arbeitsweise.
+
+---
+
+## 2. Empfohlener Content-Mix
+
+Avoid posting only one pillar (e.g., only Education makes you interchangeable; only Storytelling lacks authority):
+
+| Content-Art | Anteil (Richtwert) | Hauptwirkung im Funnel |
+|---|---|---|
+| **Storytelling / Personality** | ~25 % | Vertrauen, Sympathie, Bindung |
+| **Education** | ~30 % | Kompetenz, Saves & Shares |
+| **Beliefs** | ~25 % | Kaufbereitschaft, Perspektivwechsel |
+| **Identity** | ~20 % | Differenzierung, Marken-Positionierung |
+
+---
+
+## 3. Post-Struktur & Copywriting (Scannability)
+
+Apply the rules from `GUIDES/03_EXECUTION/tone_of_voice.md` (including Steve Krug's *Omit Needless Words*):
+
+1. **Hook (Zeile 1 / Slide 1):** Stoppt den Scroll in < 2 Sekunden. Konkret, neugierig machend oder klar kontrastierend – **kein „Happy Talk“** („Hallo zusammen, heute möchte ich euch mal erzählen…“).
+2. **Kern / Value:** Ein klarer Gedanke pro Post oder pro Carousel-Slide. Kurze Sätze, Absätze, Listen, starke visuelle Anker.
+3. **Payoff / Takeaway:** Die eine Erkenntnis oder der eine nächste Schritt, den die Audience mitnimmt.
+4. **CTA (optional & natürlich):** Genau **eine** klare Handlungsaufforderung (z. B. Speichern, Kommentieren, Link/DM) – keine konkurrierenden CTAs.
+
+---
+
+## 4. Visuelle & Brand-Konsistenz
+
+Every post is a **Distinctive Brand Asset (DBA)** touchpoint:
+
+* **Design Tokens nutzen:** Farben, Typografie und Radien stammen strikt aus dem jeweiligen Brand-System (`GUIDES/KERN/design-tokens-mini.md`, `colors.md`, `typography.md`).
+* **Formate & Seitenverhältnisse:**
+  - **Feed Portrait (Standard):** `4:5` (`1080 × 1350 px`) – maximale Bildschirmfläche im Feed.
+  - **Square:** `1:1` (`1080 × 1080 px`).
+  - **Reels / Stories / Shorts / TikTok:** `9:16` (`1080 × 1920 px`) – Safe Zones oben/unten für UI-Overlays freihalten.
+  - **LinkedIn / YouTube Thumbnail / X:** `16:9` (`1920 × 1080 px`).
+* **Lesbarkeit auf Mobile:** Hoher Kontrast (mind. **4.5:1**), großzügiger Weißraum, maximal 1–2 Kernaussagen pro Slide, keine überladenen Textwände.
+* **Bildsprache:** Authentische Fotos oder konsistente AI-Visuals nach `GUIDES/03_EXECUTION/ai_prompts.md` (kein generischer Stock-/AI-Slop).
+* **Konsistente Anrede:** Duzen oder Siezen strikt wie in `tone_of_voice.md` definiert – nicht mischen.
+
+---
+
+## 5. Pre-Publish Checkliste
+
+- [ ] Ist der Post eindeutig einer der **4 Content-Arten** (Storytelling/Personality, Education, Beliefs, Identity) zugeordnet?
+- [ ] Sitzt der **Hook** in der ersten Zeile / auf Slide 1 ohne „Happy Talk“?
+- [ ] Ist der Inhalt in 3 Sekunden **scannbar** (klare Hierarchie, kurze Sätze, genug Weißraum)?
+- [ ] Bei **Education**: Kann die Audience die Steps sofort umsetzen?
+- [ ] Bei **Beliefs**: Wird klar, welcher alte Glaubenssatz durch welche neue Sichtweise ersetzt wird?
+- [ ] Bei **Identity**: Werden konkrete Werte/Prinzipien statt leerer Floskeln gezeigt?
+- [ ] Entsprechen Farben, Fonts, Kontrast (`≥ 4.5:1`) und Tonalität dem Brand-System?
+- [ ] Gibt es maximal **einen** klaren CTA?
 
 
 ================================================================================
@@ -832,6 +1167,20 @@ This guide defines the brand's verbal identity, copywriting rules, target addres
 * **Behavior:** How does the brand act during contact? (e.g., transparent pricing, direct WhatsApp channel, no long sales pitches).
 * **Attitude:** What does the brand stand for? (e.g., pragmatism, craftsmanship, premium quality).
 * **Lifestyle/Identity:** How does the brand fit into the customer's daily life?
+
+---
+
+## 5. Usability Copy & Microcopy ("Don't Make Me Think" – Steve Krug)
+Good interface copy respects the user's time and removes friction from every scan and click:
+
+* **Omit Needless Words (Krug's Third Law):** Get rid of half the words on each page, then get rid of half of what's left. Fewer words reduce visual noise, make useful content stand out, and keep pages shorter and easier to scan.
+* **Eliminate "Happy Talk":** Cut introductory fluff that conveys zero useful information.
+  - *Don't:* "Welcome to our website! We are proud to offer innovative, tailored solutions for all your needs."
+  - *Do:* Start directly with what the user gets and what they can do next.
+* **Eliminate Instructions:** Nobody reads instructions. If a UI control, form, or workflow needs a paragraph of explanation, **redesign the UI so it is self-evident**. When brief guidance is genuinely unavoidable, keep it concise, contextual, and inline right next to the control.
+* **Clear, Literal Labels over Clever Jargon:** Use obvious, domain-standard labels for navigation items, buttons, and headings instead of cute marketing names, puns, or internal acronyms.
+  - *Do:* "Pricing", "Services", "Contact", "Book a Call"
+  - *Don't:* "Investment Matrix", "Craft Hub", "Let's Connect!", "QuickSync™"
 
 
 ================================================================================
@@ -3593,6 +3942,159 @@ Bilder:         WebP, <200KB Desktop
 
 
 ================================================================================
+FILE: GUIDES/KERN/design-tokens-mini.md
+================================================================================
+
+# Design Tokens – Kurzreferenz
+
+> Nur Token-Werte. Keine Erklärungen. Für Details → GUIDES/03_EXECUTION/
+
+---
+
+## Spacing (8pt Grid)
+
+```css
+--space-100:  4px;
+--space-200:  8px;
+--space-300: 16px;
+--space-400: 24px;
+--space-500: 32px;
+--space-600: 48px;
+--space-700: 64px;
+--space-800: 96px;
+```
+
+### Section-Spacing (fluid – vertikaler Rhythmus zwischen Sektionen)
+
+```css
+--space-section-sm: clamp(2.5rem,  6vw,  4rem);   /* 40 → 64px  – enge Sektionen  */
+--space-section:    clamp(4rem,    9vw,  7.5rem); /* 64 → 120px – Standard        */
+--space-section-lg: clamp(6rem,   12vw, 11rem);   /* 96 → 176px – Hero/großzügig  */
+```
+
+### Content-Rahmen (Whitespace an den Seiten)
+
+```css
+--content-max:   72rem;                     /* ~1152px Inhaltsbreite        */
+--measure:       65ch;                      /* Textspalte: 45–75 Zeichen    */
+--gutter-inline: clamp(1rem, 4vw, 2.5rem);  /* Seiten-Padding mobil→desktop */
+```
+
+> Rhythmus-Regel: Abstand **zwischen** Sektionen ≈ **2×** der größte Abstand **innerhalb** (Gestalt-Nähe). Innen `--space-500/600`, außen `--space-section`.
+
+## Farbskala (300 = Base)
+
+```css
+--color-primary-100: hsl(H, S%, 95%);
+--color-primary-200: hsl(H, S%, 85%);
+--color-primary-300: hsl(H, S%, 60%);  /* BASE – aus PROJEKT_BRIEF */
+--color-primary-400: hsl(H, S%, 45%);
+--color-primary-500: hsl(H, S%, 30%);
+--color-primary-600: hsl(H, S%, 20%);
+--color-primary-700: hsl(H, S%, 10%);
+
+--color-neutral-100: hsl(0, 0%, 97%);
+--color-neutral-200: hsl(0, 0%, 90%);
+--color-neutral-300: hsl(0, 0%, 70%);
+--color-neutral-400: hsl(0, 0%, 50%);
+--color-neutral-500: hsl(0, 0%, 30%);
+--color-neutral-600: hsl(0, 0%, 15%);
+--color-neutral-700: hsl(0, 0%,  5%);
+```
+
+## Radien
+
+```css
+--radius-squircle:    28%;   /* quintic superellipse approx */
+--radius-squircle-sm: 20%;
+--radius-pill:       999px;
+--radius-sm:           4px;
+--radius-md:           8px;
+--radius-lg:          16px;
+```
+
+## Typografie
+
+```css
+--font-base: 'Inter', system-ui, sans-serif;
+--text-xs:   0.75rem;   /*  12px */
+--text-sm:   0.875rem;  /*  14px */
+--text-md:   1rem;      /*  16px */
+--text-lg:   1.25rem;   /*  20px */
+--text-xl:   1.5rem;    /*  24px */
+--text-2xl:  2rem;      /*  32px */
+--text-3xl:  2.5rem;    /*  40px */
+--text-4xl:  3.5rem;    /*  56px */
+
+--leading-tight:  1.2;
+--leading-body:   1.6;
+--weight-regular: 400;
+--weight-medium:  500;
+--weight-bold:    700;
+```
+
+## Breakpoints
+
+```css
+--bp-mobile:  768px;
+--bp-tablet:  1024px;
+--bp-desktop: 1280px;
+```
+
+## Bento-Ratios
+
+```css
+.bento-square   { aspect-ratio: 1 / 1; }
+.bento-wide     { aspect-ratio: 16 / 9; }
+.bento-portrait { aspect-ratio: 4 / 5; }
+.bento-card     { aspect-ratio: 3 / 2; }
+```
+
+## Motion (transitions.dev Free Tier)
+
+```css
+/* Easing */
+--ease-smooth-out:    cubic-bezier(0.22, 1, 0.36, 1);
+--ease-spring:        cubic-bezier(0.34, 1.56, 0.64, 1);
+
+/* Dauer-Skala (asymmetrisch: Open > Close) */
+--dur-fast:           150ms;  /* Close/Exit, Micro-Feedback */
+--dur-base:           250ms;  /* Open, Modals, Panels       */
+--dur-slow:           400ms;  /* Digit Flips, Error Shakes  */
+
+/* Komponenten-Tokens */
+--resize-dur:         300ms;
+--dropdown-open-dur:  200ms;
+--dropdown-close-dur: 150ms;
+--modal-open-dur:     250ms;
+--modal-close-dur:    150ms;
+--modal-scale:        0.96;
+--digit-dur:          500ms;
+--digit-stagger:      40ms;
+--digit-blur:         4px;
+--shake-dur:          400ms;
+```
+
+## Kern-Regeln (nicht verhandelbar)
+
+- Kein Magic Number – immer Token verwenden
+- Motion: nur `:root`-Tokens + `t-*`-Klassen, immer `@media (prefers-reduced-motion: reduce)`
+- Spacing: `gap` für Rhythmus, Margins nur als Ausnahme (einseitig, `margin-block-start`)
+- Section-Abstand ≈ 2× größter Innen-Abstand (Gestalt-Gruppierung ohne Trennlinien)
+- Textspalte max `65ch`; Sektionen fluid via `--space-section`
+- Mobile-First: Single Column → 3-Column Grid
+- Kontrast min 4.5:1 (WCAG AA)
+- Touch-Targets min 48×48px
+- Inline SVG für Icons – nie CDN
+- Fonts lokal hosten – nie Google Fonts CDN
+- `100svh` statt `100vh` (iOS Safari)
+
+---
+
+*Für Muster, Komponenten, Motion, Go-Live-Checkliste → GUIDES/03_EXECUTION/
+
+
+================================================================================
 FILE: GUIDES/KERN/PROJEKT_BRIEF.md
 ================================================================================
 
@@ -3883,6 +4385,18 @@ Vor jedem Go-Live: `CHECKLISTS/deploy.checklist.md` abarbeiten. Vollstaendig. Ke
 
 ---
 
+## Usability-Prinzip: "Don't Make Me Think" (Steve Krug)
+
+Ergaenzend zu den 10 Geboten gilt fuer jede UI- und Content-Entscheidung **Krug's First Law of Usability**:
+- **Selbsterklaerende UI:** Jede Seite und jedes Control muss auf den ersten Blick verstaendlich sein — keine Fragezeichen im Kopf der Nutzer (*"Ist das klickbar?"*, *"Wo fange ich an?"*).
+- **Fuer Scannen gestalten:** Nutzer scannen statt zu lesen, waehlen die erste plausible Option (*satisficing*) und probieren sich durch (*muddling through*). Klare visuelle Hierarchie, etablierte Konventionen und eindeutige Klickbarkeit sind Pflicht.
+- **Trunk-Test bestehen:** Auf jeder Unterseite muessen sofort erkennbar sein: Site ID, Page Name, Hauptsektionen, lokale Optionen, "You are here"-Indikator und (falls relevant) Suche.
+- **Gedankenlose Entscheidungen & knappe Copy:** Eindeutige, woertliche Labels statt cleverem Jargon; kein "Happy Talk" und keine Erklaerungs-Anleitungen fuer schlechte UI.
+
+→ Details in `GUIDES/03_EXECUTION/layouting.md` (§7), `GUIDES/03_EXECUTION/tone_of_voice.md` (§5) und `CHECKLISTS/navigation.checklist.md`.
+
+---
+
 ## Entscheidungs-Hierarchie
 
 Wenn Regeln in Konflikt stehen, gilt:
@@ -3929,6 +4443,9 @@ Wenn etwas schieflaeuft:
 | `100vh` fuer Mobile-Hero | iOS Safari Bug → `100svh` |
 | `font-weight: bold` | → `font-weight: 700` (explizit) |
 | CDN-Scripts ohne SRI-Hash | Sicherheitsrisiko |
+| "Happy Talk" (z.B. *"Willkommen auf unserer Website…"*) | Null Informationswert, blockiert das Scannen → streichen (Krug) |
+| Unklare Klickbarkeit / Mystery-Meat UI | Nutzer muessen raten, was interaktiv ist → klare Affordances & States |
+| Erklaerungsbeduerftige UI statt selbsterklaerender Controls | Niemand liest Anleitungen → UI vereinfachen statt Erklaertext schreiben |
 
 ---
 
@@ -4149,131 +4666,4 @@ Format: `type: kurze Beschreibung (Imperativ, Deutsch)`
 ---
 
 *Code Style Guide – Stand Mai 2026*
-
-
-================================================================================
-FILE: GUIDES/KERN/design-tokens-mini.md
-================================================================================
-
-# Design Tokens – Kurzreferenz
-
-> Nur Token-Werte. Keine Erklärungen. Für Details → GUIDES/03_EXECUTION/
-
----
-
-## Spacing (8pt Grid)
-
-```css
---space-100:  4px;
---space-200:  8px;
---space-300: 16px;
---space-400: 24px;
---space-500: 32px;
---space-600: 48px;
---space-700: 64px;
---space-800: 96px;
-```
-
-### Section-Spacing (fluid – vertikaler Rhythmus zwischen Sektionen)
-
-```css
---space-section-sm: clamp(2.5rem,  6vw,  4rem);   /* 40 → 64px  – enge Sektionen  */
---space-section:    clamp(4rem,    9vw,  7.5rem); /* 64 → 120px – Standard        */
---space-section-lg: clamp(6rem,   12vw, 11rem);   /* 96 → 176px – Hero/großzügig  */
-```
-
-### Content-Rahmen (Whitespace an den Seiten)
-
-```css
---content-max:   72rem;                     /* ~1152px Inhaltsbreite        */
---measure:       65ch;                      /* Textspalte: 45–75 Zeichen    */
---gutter-inline: clamp(1rem, 4vw, 2.5rem);  /* Seiten-Padding mobil→desktop */
-```
-
-> Rhythmus-Regel: Abstand **zwischen** Sektionen ≈ **2×** der größte Abstand **innerhalb** (Gestalt-Nähe). Innen `--space-500/600`, außen `--space-section`.
-
-## Farbskala (300 = Base)
-
-```css
---color-primary-100: hsl(H, S%, 95%);
---color-primary-200: hsl(H, S%, 85%);
---color-primary-300: hsl(H, S%, 60%);  /* BASE – aus PROJEKT_BRIEF */
---color-primary-400: hsl(H, S%, 45%);
---color-primary-500: hsl(H, S%, 30%);
---color-primary-600: hsl(H, S%, 20%);
---color-primary-700: hsl(H, S%, 10%);
-
---color-neutral-100: hsl(0, 0%, 97%);
---color-neutral-200: hsl(0, 0%, 90%);
---color-neutral-300: hsl(0, 0%, 70%);
---color-neutral-400: hsl(0, 0%, 50%);
---color-neutral-500: hsl(0, 0%, 30%);
---color-neutral-600: hsl(0, 0%, 15%);
---color-neutral-700: hsl(0, 0%,  5%);
-```
-
-## Radien
-
-```css
---radius-squircle:    28%;   /* quintic superellipse approx */
---radius-squircle-sm: 20%;
---radius-pill:       999px;
---radius-sm:           4px;
---radius-md:           8px;
---radius-lg:          16px;
-```
-
-## Typografie
-
-```css
---font-base: 'Inter', system-ui, sans-serif;
---text-xs:   0.75rem;   /*  12px */
---text-sm:   0.875rem;  /*  14px */
---text-md:   1rem;      /*  16px */
---text-lg:   1.25rem;   /*  20px */
---text-xl:   1.5rem;    /*  24px */
---text-2xl:  2rem;      /*  32px */
---text-3xl:  2.5rem;    /*  40px */
---text-4xl:  3.5rem;    /*  56px */
-
---leading-tight:  1.2;
---leading-body:   1.6;
---weight-regular: 400;
---weight-medium:  500;
---weight-bold:    700;
-```
-
-## Breakpoints
-
-```css
---bp-mobile:  768px;
---bp-tablet:  1024px;
---bp-desktop: 1280px;
-```
-
-## Bento-Ratios
-
-```css
-.bento-square   { aspect-ratio: 1 / 1; }
-.bento-wide     { aspect-ratio: 16 / 9; }
-.bento-portrait { aspect-ratio: 4 / 5; }
-.bento-card     { aspect-ratio: 3 / 2; }
-```
-
-## Kern-Regeln (nicht verhandelbar)
-
-- Kein Magic Number – immer Token verwenden
-- Spacing: `gap` für Rhythmus, Margins nur als Ausnahme (einseitig, `margin-block-start`)
-- Section-Abstand ≈ 2× größter Innen-Abstand (Gestalt-Gruppierung ohne Trennlinien)
-- Textspalte max `65ch`; Sektionen fluid via `--space-section`
-- Mobile-First: Single Column → 3-Column Grid
-- Kontrast min 4.5:1 (WCAG AA)
-- Touch-Targets min 48×48px
-- Inline SVG für Icons – nie CDN
-- Fonts lokal hosten – nie Google Fonts CDN
-- `100svh` statt `100vh` (iOS Safari)
-
----
-
-*Für Muster, Komponenten, Motion, Go-Live-Checkliste → GUIDES/03_EXECUTION/
 

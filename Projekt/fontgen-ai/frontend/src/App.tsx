@@ -10,6 +10,7 @@ import { GlyphEditor } from './components/GlyphEditor';
 import { Disclosure } from './components/Disclosure';
 import { SaveDialog } from './components/SaveDialog';
 import { LibraryView } from './components/LibraryView';
+import { AlertIcon, LibraryIcon, TypeStudioIcon } from './components/Icons';
 import { ApiProvider, API_PROVIDERS, GlyphInfo, QAStatus, downloadFont } from './services/api';
 import { DEFAULT_PARAMS, FontParams, Preset } from './lib/engine/params';
 import { renderFont } from './lib/generate';
@@ -33,14 +34,20 @@ interface RenderState {
 
 function Step({ n, title, hint, children }: { n: number; title: string; hint?: string; children: ReactNode }) {
   return (
-    <section className="bg-white rounded-xl shadow p-4 space-y-3" aria-label={title}>
+    <section
+      className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-5 space-y-4"
+      aria-label={title}
+    >
       <div className="flex items-start gap-3">
-        <span className="shrink-0 w-7 h-7 rounded-full bg-primary-100 text-primary-600 text-sm font-bold flex items-center justify-center" aria-hidden="true">
+        <span
+          className="shrink-0 w-7 h-7 rounded-full bg-neutral-900 text-neutral-50 text-xs font-bold flex items-center justify-center tracking-tight"
+          aria-hidden="true"
+        >
           {n}
         </span>
-        <div>
-          <h2 className="font-bold text-neutral-900 leading-7">{title}</h2>
-          {hint && <p className="text-xs text-neutral-500 -mt-0.5">{hint}</p>}
+        <div className="min-w-0">
+          <h2 className="text-base font-bold text-neutral-900 leading-tight tracking-tight">{title}</h2>
+          {hint && <p className="text-xs text-neutral-500 mt-0.5 leading-snug">{hint}</p>}
         </div>
       </div>
       {children}
@@ -239,11 +246,16 @@ export function App() {
   };
 
   const aiError = chatMutation.error instanceof Error ? `${chatMutation.error.message}. Check your key, model name and spending limit.` : null;
-  const tab = (v: View) =>
-    `text-sm px-4 py-2 min-h-[44px] rounded-md font-medium transition-colors ${view === v ? 'bg-primary-300 text-white' : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'}`;
+
+  const navTabClass = (v: View) =>
+    `t-press inline-flex items-center gap-2 px-4 min-h-[48px] rounded-md text-sm font-medium transition-colors ${
+      view === v
+        ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
+        : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+    }`;
 
   return (
-    <div className="min-h-screen bg-neutral-100 flex flex-col">
+    <div className="min-h-[100svh] bg-canvas text-ink flex flex-col">
       {keyDialog && (
         <ApiKeyInput
           onSubmit={handleKeySubmit}
@@ -255,36 +267,79 @@ export function App() {
       )}
       {saving && <SaveDialog params={params} familyName={familyName} onClose={() => setSaving(false)} />}
 
-      <header className="bg-white border-b border-neutral-200">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-bold text-neutral-900">FontGen</h1>
-          <nav className="flex items-center gap-2" aria-label="Main">
-            <button onClick={() => setView('studio')} aria-current={view === 'studio' ? 'page' : undefined} className={tab('studio')}>
-              Studio
-            </button>
-            <button onClick={() => setView('library')} aria-current={view === 'library' ? 'page' : undefined} className={tab('library')}>
-              Library
+      <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-sm border-b border-neutral-200">
+        <div className="max-w-[var(--content-max)] mx-auto px-[var(--gutter-inline)] py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span
+              className="w-9 h-9 rounded-md bg-neutral-900 text-neutral-50 flex items-center justify-center shadow-elevation-1 shrink-0"
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 5h12" />
+                <path d="M6 5v14" />
+                <path d="M6 12h8" />
+                <path d="M18 5v2" />
+                <path d="M4 19h4" />
+              </svg>
+            </span>
+            <div className="leading-none">
+              <h1 className="text-lg font-bold text-neutral-900 tracking-tight">FontGen Studio</h1>
+              <p className="text-xs text-neutral-500 mt-0.5 hidden sm:block">Parametric Type Foundry</p>
+            </div>
+          </div>
+
+          <nav
+            className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1"
+            aria-label="Primary"
+          >
+            <button
+              type="button"
+              onClick={() => setView('studio')}
+              aria-current={view === 'studio' ? 'page' : undefined}
+              className={navTabClass('studio')}
+            >
+              <TypeStudioIcon className="w-4 h-4" />
+              <span>Studio</span>
             </button>
             <button
-              onClick={apiKey ? forgetKey : () => setKeyDialog(true)}
-              className="text-xs px-3 py-2 min-h-[44px] rounded-md text-neutral-600 hover:bg-neutral-100 transition-colors"
-              title={apiKey ? 'Remove the saved key from this browser' : 'Connect your own AI key'}
+              type="button"
+              onClick={() => setView('library')}
+              aria-current={view === 'library' ? 'page' : undefined}
+              className={navTabClass('library')}
             >
-              {apiKey ? 'AI connected · Forget key' : 'Connect AI'}
+              <LibraryIcon className="w-4 h-4" />
+              <span>Library</span>
             </button>
           </nav>
+
+          <button
+            type="button"
+            onClick={apiKey ? forgetKey : () => setKeyDialog(true)}
+            className={`t-press inline-flex items-center gap-2 px-3.5 min-h-[48px] rounded-md border text-xs font-medium transition-colors ${
+              apiKey
+                ? 'border-neutral-200 bg-surface-subtle text-neutral-700 hover:border-neutral-300 hover:bg-neutral-100'
+                : 'border-neutral-300 bg-surface text-neutral-900 hover:border-neutral-400 hover:bg-neutral-50'
+            }`}
+            title={apiKey ? 'Remove the saved key from this browser' : 'Connect your own AI key'}
+          >
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${apiKey ? 'bg-emerald-600' : 'bg-amber-500'}`}
+              aria-hidden="true"
+            />
+            <span>{apiKey ? `${API_PROVIDERS[apiType].label} · Disconnect` : 'Connect AI'}</span>
+          </button>
         </div>
       </header>
 
       {view === 'library' && (
-        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4">
+        <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6">
           <LibraryView onOpen={openFromLibrary} />
         </main>
       )}
 
       {view === 'studio' && (
-        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 pb-28 lg:pb-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <div className="lg:col-span-7 min-w-0 lg:sticky lg:top-4">
+        <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6 pb-28 lg:pb-8 grid grid-cols-1 lg:grid-cols-[1.618fr_1fr] gap-6 items-start">
+          <div className="min-w-0 lg:sticky lg:top-20">
             <PreviewCard
               name={familyName}
               onNameChange={setFamilyName}
@@ -297,9 +352,13 @@ export function App() {
               paramsName={`${fileSlug(familyName)}.params.json`}
             >
               {renderError && (
-                <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md p-3" role="alert">
-                  Font build failed: {renderError}
-                </p>
+                <div
+                  className="t-shake flex items-start gap-2.5 text-sm text-red-800 bg-red-50 border border-red-200 rounded-md p-3"
+                  role="alert"
+                >
+                  <AlertIcon className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
+                  <span>Font build failed: {renderError}</span>
+                </div>
               )}
               <ActionsBar
                 styleLabel={STYLE_LABEL[style]}
@@ -312,12 +371,12 @@ export function App() {
             </PreviewCard>
           </div>
 
-          <div className="lg:col-span-5 space-y-4 min-w-0">
-            <Step n={1} title="Pick a starting point">
+          <div className="space-y-5 min-w-0">
+            <Step n={1} title="Pick a starting point" hint="Choose a foundry baseline to customize">
               <PresetPicker current={params} onPick={pickPreset} />
             </Step>
 
-            <Step n={2} title="Chat with the AI" hint="Optional: describe a font or ask for changes, also to single letters">
+            <Step n={2} title="Refine with AI" hint="Describe a mood or request edits to single letters">
               <AiChat
                 entries={chat}
                 draft={draft}
@@ -332,30 +391,29 @@ export function App() {
               />
             </Step>
 
-            <Step n={3} title="Fine-tune" hint="Every change updates all letters at once">
+            <Step n={3} title="Fine-tune & edit glyphs" hint="Adjust global metrics or sculpt individual letterforms">
               <TuneControls params={params} onChange={setParams} />
-              <Disclosure title="Edit letter shapes (advanced)" lazy>
-                <GlyphEditor params={params} onChange={setParams} ai={apiKey ? { apiKey, provider: apiType, model } : null} onConnect={() => setKeyDialog(true)} />
-              </Disclosure>
-            </Step>
-
-            <Step n={4} title="Save it to the public library" hint="Everyone can use your font for free (CC0)">
-              <p className="text-sm text-neutral-600">Give your font a name and your alias, and it appears in the library with your credit.</p>
-              <button
-                onClick={() => setSaving(true)}
-                disabled={!rendered}
-                className="w-full bg-primary-300 hover:bg-primary-400 disabled:bg-neutral-300 text-white font-medium py-3 px-4 rounded-md transition-colors"
+              <Disclosure
+                title="Edit letter shapes (advanced)"
+                hint="Inspect contours and reshape individual glyphs"
+                lazy
               >
-                Save to public library
-              </button>
+                <GlyphEditor
+                  params={params}
+                  onChange={setParams}
+                  ai={apiKey ? { apiKey, provider: apiType, model } : null}
+                  onConnect={() => setKeyDialog(true)}
+                />
+              </Disclosure>
             </Step>
           </div>
         </main>
       )}
 
-      <footer className="bg-white border-t border-neutral-200 mt-auto hidden lg:block">
-        <div className="max-w-7xl mx-auto px-4 py-3 text-center text-xs text-neutral-500">
-          Runs in your browser. Nothing is sent anywhere unless you share a font to the library.
+      <footer className="bg-surface-subtle border-t border-neutral-200 mt-auto hidden lg:block">
+        <div className="max-w-[var(--content-max)] mx-auto px-[var(--gutter-inline)] py-3.5 flex items-center justify-between text-xs text-neutral-500">
+          <span>Runs 100% locally in your browser.</span>
+          <span>No data leaves your device unless you publish a typeface to the library.</span>
         </div>
       </footer>
     </div>

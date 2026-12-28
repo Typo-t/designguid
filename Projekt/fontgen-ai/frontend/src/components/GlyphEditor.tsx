@@ -9,6 +9,18 @@ import {
   Edits, MAX_EDIT_POINTS, MAX_PATH_OPS, MAX_TOTAL_PATH_OPS, OP_CUT, OP_JOIN, OP_MERGE, Paths,
   adjacencyOf, applyEdits, applyPathOp, applyPaths, editedPointCount, nodeRole, readOffsets, slotsOf, writeOffsets
 } from '../lib/engine/skeleton';
+import { Disclosure } from './Disclosure';
+import {
+  AlertIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  LinkIcon,
+  RedoIcon,
+  ResetIcon,
+  ScissorsIcon,
+  SparkIcon,
+  UndoIcon,
+} from './Icons';
 
 const CHARS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'];
 const GRID = 5;
@@ -67,10 +79,19 @@ const withPaths = (paths: Paths | undefined, ch: string, value: number[] | undef
   else delete next[ch];
   return Object.keys(next).length ? next : undefined;
 };
-const OPEN_END = '#ea580c';
+
+const SVG_SURFACE = 'var(--bg-surface, #ffffff)';
+const SVG_GUIDE = 'hsl(var(--color-neutral-400, 30 10% 62%))';
+const SVG_BASELINE = 'hsl(var(--color-neutral-500, 28 8% 45%))';
+const SVG_GUIDE_LABEL = 'hsl(var(--color-neutral-600, 26 8% 34%))';
+const SVG_OUTLINE_FILL = 'hsl(var(--color-neutral-900, 240 6% 10%) / 0.14)';
+const SVG_OUTLINE_STROKE = 'hsl(var(--color-neutral-500, 28 8% 45%))';
+const SVG_SKELETON = 'hsl(var(--color-neutral-900, 240 6% 10%))';
+const SVG_HANDLE_LINE = 'hsl(var(--color-neutral-400, 30 10% 62%))';
+const OPEN_END = 'hsl(var(--color-primary-600, 14 76% 36%))';
 
 const btn =
-  'px-3 min-h-[44px] rounded-md text-sm font-medium bg-neutral-100 text-neutral-700 hover:bg-neutral-200 disabled:opacity-40 disabled:hover:bg-neutral-100 transition-colors';
+  't-press inline-flex items-center justify-center gap-1.5 px-3 min-h-[48px] rounded-md text-sm font-medium bg-surface hover:bg-neutral-50 text-neutral-800 border border-neutral-300 disabled:bg-neutral-200 disabled:text-neutral-500 disabled:border-neutral-200 disabled:cursor-not-allowed transition-colors';
 
 /**
  * Moves the skeleton points (centre lines) of one letter. The outline is drawn from them with the current
@@ -85,6 +106,7 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
   const [sel, setSel] = useState<number | null>(null);
   const [joinFrom, setJoinFrom] = useState<number | null>(null);
   const [pathNote, setPathNote] = useState<string | null>(null);
+  const [noteShake, setNoteShake] = useState(0);
   const [manual, setManual] = useState<Set<string>>(new Set());
   const [hint, setHint] = useState('');
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
@@ -362,11 +384,13 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
     const total = Object.values(params.paths ?? {}).reduce((n, v) => n + v.length / 3, 0);
     if (ops.length / 3 >= MAX_PATH_OPS || total >= MAX_TOTAL_PATH_OPS) {
       setPathNote('The limit of cut and join steps for this letter is reached. Reset the letter to start over.');
+      setNoteShake((n) => n + 1);
       return;
     }
     const r = applyPathOp(base, code, a, b);
     if (!r) {
       setPathNote(code === OP_CUT ? 'This point cannot be cut here (it is already an open end).' : 'These two points cannot be joined.');
+      setNoteShake((n) => n + 1);
       return;
     }
     const old = readOffsets(base, params.edits?.[ch]);
@@ -412,28 +436,53 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-neutral-500">
-        Drag the round points to move the centre line of a letter. Squares are curve handles. Orange points are open ends. Click a point to select it, then cut the line there or join it with another open end. The letter is drawn around the line with your current weight and style. Points snap to the guide lines. Double-click a point to make its line horizontal, again for vertical. Hold Shift while dragging to move in 45° steps. Ctrl + Z undoes the last step; arrow keys also move a selected point.
-      </p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-neutral-600" aria-label="Point legend">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded-full border-2 border-neutral-900 bg-surface inline-block shrink-0" aria-hidden="true" />
+          <span>On-curve node</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 border-2 border-neutral-900 bg-surface inline-block shrink-0" aria-hidden="true" />
+          <span>Curve handle</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded-full border-2 border-primary-600 bg-surface inline-block shrink-0" aria-hidden="true" />
+          <span>Open end</span>
+        </span>
+      </div>
+
+      <Disclosure title="Controls & shortcuts" titleClassName="text-neutral-700">
+        <ul className="text-xs text-neutral-600 space-y-1.5 list-disc list-inside leading-relaxed">
+          <li>Drag points to reshape the skeleton; points snap to metric guides.</li>
+          <li>Hold <kbd className="px-1 py-0.5 rounded-sm bg-neutral-100 border border-neutral-300 font-mono text-[11px] text-neutral-800">Shift</kbd> while dragging to constrain to 45° steps.</li>
+          <li>Double-click a node to align its line or handles horizontally, then vertically.</li>
+          <li>Select a point to <strong>Cut</strong> a line or <strong>Join</strong> two open ends.</li>
+          <li>Nudge focused points with Arrow keys; <kbd className="px-1 py-0.5 rounded-sm bg-neutral-100 border border-neutral-300 font-mono text-[11px] text-neutral-800">Ctrl/Cmd + Z</kbd> undoes.</li>
+        </ul>
+      </Disclosure>
 
       <div className="flex items-center gap-2">
-        <button type="button" onClick={() => step(-1)} className={btn} aria-label="Previous letter">◀</button>
+        <button type="button" onClick={() => step(-1)} className={`${btn} min-w-[48px] px-0`} aria-label="Previous letter">
+          <ArrowLeftIcon className="w-4 h-4" />
+        </button>
         <select
           value={ch}
           onChange={(e) => setCh(e.target.value)}
           aria-label="Letter to edit"
-          className="flex-1 min-h-[44px] px-3 border border-neutral-300 rounded-md bg-white text-base"
+          className="flex-1 min-h-[48px] px-3 border border-neutral-300 rounded-md bg-surface text-neutral-900 text-base font-medium"
         >
           {CHARS.map((c) => (
             <option key={c} value={c}>{c}{params.edits?.[c] || params.paths?.[c] ? '  •  edited' : ''}</option>
           ))}
         </select>
-        <button type="button" onClick={() => step(1)} className={btn} aria-label="Next letter">▶</button>
+        <button type="button" onClick={() => step(1)} className={`${btn} min-w-[48px] px-0`} aria-label="Next letter">
+          <ArrowRightIcon className="w-4 h-4" />
+        </button>
       </div>
 
       <svg
         viewBox={`${minX} ${-top} ${width} ${top - bottom}`}
-        className="w-full max-h-[70vh] bg-white border border-neutral-200 rounded-md select-none"
+        className="w-full max-h-[70svh] bg-surface border border-neutral-200 rounded-md shadow-elevation-1 select-none"
         role="group"
         aria-label={`Skeleton of the letter ${ch}`}
         onPointerDown={() => { setSel(null); setJoinFrom(null); }}
@@ -444,18 +493,29 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
         <g ref={group} transform="scale(1 -1)">
           {guides.map(([y, label]) => (
             <g key={label}>
-              <line x1={minX} x2={minX + width} y1={y} y2={y} stroke="#9ca3af" strokeWidth={1.5} strokeDasharray={y === 0 ? undefined : '6 6'} vectorEffect="non-scaling-stroke" />
-              <text x={minX + 6} y={-y - 6} transform="scale(1 -1)" fontSize={22} fill="#9ca3af">{label}</text>
+              <line
+                x1={minX}
+                x2={minX + width}
+                y1={y}
+                y2={y}
+                stroke={y === 0 ? SVG_BASELINE : SVG_GUIDE}
+                strokeWidth={1.5}
+                strokeDasharray={y === 0 ? undefined : '6 6'}
+                vectorEffect="non-scaling-stroke"
+              />
+              <text x={minX + 6} y={-y - 6} transform="scale(1 -1)" fontSize={22} fill={SVG_GUIDE_LABEL}>
+                {label}
+              </text>
             </g>
           ))}
-          <path d={outline} fill="rgba(100,100,120,0.22)" stroke="#6b7280" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          <path d={outline} fill={SVG_OUTLINE_FILL} stroke={SVG_OUTLINE_STROKE} strokeWidth={1} vectorEffect="non-scaling-stroke" />
           {edited.skel.strokes.map((s, i) => (
-            <path key={i} d={pathOf(s)} fill="none" stroke="#2563eb" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+            <path key={i} d={pathOf(s)} fill="none" stroke={SVG_SKELETON} strokeWidth={2} vectorEffect="non-scaling-stroke" />
           ))}
           {slots.map((s, i) => {
             if (s.kind !== 'handle') return null;
             const a = pos(s.anchor as number), h = pos(i);
-            return <line key={`l${i}`} x1={a[0]} y1={a[1]} x2={h[0]} y2={h[1]} stroke="#93c5fd" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />;
+            return <line key={`l${i}`} x1={a[0]} y1={a[1]} x2={h[0]} y2={h[1]} stroke={SVG_HANDLE_LINE} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />;
           })}
           {/* handles first, so a node on top of a nearby handle is the one you grab */}
           {slots.map((s, i) => ({ s, i })).sort((u, v) => (u.s.kind === 'node' ? 1 : 0) - (v.s.kind === 'node' ? 1 : 0)).map(({ s, i }) => {
@@ -475,14 +535,14 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
                 style={{ touchAction: 'none', cursor: 'grab', outline: 'none' }}
               >
                 <circle cx={x} cy={y} r={HIT} fill="transparent" />
-                <circle opacity={focus === i || sel === i ? 1 : 0} cx={x} cy={y} r={22} fill="none" stroke="#2563eb" strokeWidth={sel === i ? 3 : 2} vectorEffect="non-scaling-stroke" />
+                <circle opacity={focus === i || sel === i ? 1 : 0} cx={x} cy={y} r={22} fill="none" stroke={OPEN_END} strokeWidth={sel === i ? 3 : 2} vectorEffect="non-scaling-stroke" />
                 {joinFrom !== null && roles[i] === 'end' && i !== joinFrom && (
                   <circle cx={x} cy={y} r={28} fill="none" stroke={OPEN_END} strokeWidth={2.5} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
                 )}
                 {s.kind === 'handle' ? (
-                  <rect x={x - 8} y={y - 8} width={16} height={16} fill="#fff" stroke="#2563eb" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+                  <rect x={x - 8} y={y - 8} width={16} height={16} fill={SVG_SURFACE} stroke={SVG_SKELETON} strokeWidth={2} vectorEffect="non-scaling-stroke" />
                 ) : (
-                  <circle cx={x} cy={y} r={11} fill={moved ? '#2563eb' : '#fff'} stroke={roles[i] === 'end' ? OPEN_END : '#2563eb'} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
+                  <circle cx={x} cy={y} r={11} fill={moved ? SVG_SKELETON : SVG_SURFACE} stroke={roles[i] === 'end' ? OPEN_END : SVG_SKELETON} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
                 )}
               </g>
             );
@@ -492,63 +552,107 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
 
       <div className="flex flex-wrap items-center gap-2" aria-label="Path tools">
         <button type="button" onClick={() => sel !== null && structural(OP_CUT, sel)} disabled={!canCut} className={btn} title="Split the line at the selected point">
-          Cut at point
+          <ScissorsIcon className="w-4 h-4 shrink-0" />
+          <span>Cut at point</span>
         </button>
         <button
           type="button"
           onClick={() => setJoinFrom(joinFrom === null ? sel : null)}
           disabled={!canJoin && joinFrom === null}
           aria-pressed={joinFrom !== null}
-          className={`${btn} ${joinFrom !== null ? 'ring-2 ring-orange-500' : ''}`}
+          className={
+            joinFrom !== null
+              ? 't-press inline-flex items-center justify-center gap-1.5 px-3 min-h-[48px] rounded-md text-sm font-medium bg-primary-50 text-primary-700 border border-primary-200 ring-2 ring-primary-600 transition-colors'
+              : btn
+          }
           title="Connect the selected open end with another open end"
         >
-          {joinFrom !== null ? 'Cancel join' : 'Join points'}
+          <LinkIcon className="w-4 h-4 shrink-0" />
+          <span>{joinFrom !== null ? 'Cancel join' : 'Join points'}</span>
         </button>
-        <span className="text-xs text-neutral-500" role="status">
+        <span className="text-xs text-neutral-600" role="status">
           {joinFrom !== null
-            ? 'Now click another open end (orange, dashed ring) to connect it.'
+            ? 'Click another open end (dashed ring) to connect it.'
             : sel === null
               ? 'Select a point to cut or join.'
               : canCut
-                ? 'Selected: a point on a line. You can cut here.'
+                ? 'Point on line selected — ready to cut.'
                 : canJoin
-                  ? 'Selected: an open end. You can join it.'
+                  ? 'Open end selected — ready to join.'
                   : ''}
         </span>
       </div>
-      {pathNote && <p className="text-xs text-red-700" role="alert">{pathNote}</p>}
+
+      {pathNote && (
+        <div
+          key={noteShake}
+          className="t-shake flex items-start gap-2 text-xs text-red-800 bg-red-50 border border-red-200 rounded-md p-3"
+          role="alert"
+        >
+          <AlertIcon className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
+          <span>{pathNote}</span>
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={undo} disabled={!past.length} className={btn}>Undo</button>
-        <button type="button" onClick={redo} disabled={!future.length} className={btn}>Redo</button>
-        <button type="button" onClick={resetLetter} disabled={!params.edits?.[ch] && !params.paths?.[ch]} className={btn}>Reset “{ch}”</button>
+        <button type="button" onClick={undo} disabled={!past.length} className={btn}>
+          <UndoIcon className="w-4 h-4 shrink-0" />
+          <span>Undo</span>
+        </button>
+        <button type="button" onClick={redo} disabled={!future.length} className={btn}>
+          <RedoIcon className="w-4 h-4 shrink-0" />
+          <span>Redo</span>
+        </button>
+        <button type="button" onClick={resetLetter} disabled={!params.edits?.[ch] && !params.paths?.[ch]} className={btn}>
+          <ResetIcon className="w-4 h-4 shrink-0" />
+          <span>Reset “{ch}”</span>
+        </button>
         {editedChars.length > 0 && (
-          <button type="button" onClick={resetAll} className={btn}>Reset all ({editedChars.length})</button>
+          <button type="button" onClick={resetAll} className={btn}>
+            <ResetIcon className="w-4 h-4 shrink-0" />
+            <span>Reset all ({editedChars.length})</span>
+          </button>
         )}
       </div>
-      <div className="rounded-md border border-neutral-200 bg-neutral-50 p-3 space-y-2">
-        <p className="text-sm font-medium text-neutral-800">Adapt all letters with AI</p>
-        <p className="text-xs text-neutral-500">
-          Edit one letter the way you like (for example a squared G), then let the AI carry that look over to the other letters. Letters you edited by hand are kept. You can undo it.
-        </p>
+
+      <div className="rounded-md border border-neutral-200 bg-surface-subtle p-4 space-y-3">
+        <div>
+          <p className="text-sm font-bold text-neutral-900">Adapt all letters with AI</p>
+          <p className="text-xs text-neutral-600 mt-0.5">
+            Carry your edits on “{ch}” across the rest of the alphabet. Hand-edited letters stay untouched.
+          </p>
+        </div>
         <input
           value={hint}
           maxLength={300}
           onChange={(e) => setHint(e.target.value)}
           placeholder="Optional: describe the look, e.g. hand-cut, square corners"
           aria-label="Describe the look"
-          className="w-full px-3 py-2.5 border border-neutral-300 rounded-md bg-white"
+          className="w-full min-h-[48px] px-3 py-2 border border-neutral-300 rounded-md bg-surface text-sm text-neutral-900 placeholder:text-neutral-500"
         />
         <button
           type="button"
           onClick={adapt}
           disabled={!!busy || (!!ai && !params.edits?.[ch])}
-          className="w-full bg-primary-300 hover:bg-primary-400 disabled:bg-neutral-300 text-white font-medium py-3 px-4 rounded-md transition-colors"
+          className="t-press w-full inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-md text-sm font-medium bg-primary-600 hover:bg-primary-700 disabled:bg-neutral-200 disabled:text-neutral-500 disabled:cursor-not-allowed text-white transition-colors"
         >
-          {busy ? `Adapting… ${busy.done} of ${busy.total} letters` : !ai ? 'Connect AI to adapt all letters' : `Adapt all other letters to “${ch}”`}
+          <SparkIcon className="w-4 h-4 shrink-0" />
+          <span>
+            {busy ? `Adapting… ${busy.done} of ${busy.total} letters` : !ai ? 'Connect AI to adapt all letters' : `Adapt all other letters to “${ch}”`}
+          </span>
         </button>
-        {ai && !params.edits?.[ch] && !busy && <p className="text-xs text-neutral-500">Edit “{ch}” first, then this button becomes available.</p>}
+        {ai && !params.edits?.[ch] && !busy && (
+          <p className="text-xs text-neutral-500">Edit “{ch}” first, then this button becomes available.</p>
+        )}
         {message && (
-          <p className={`text-sm rounded-md p-3 border ${message.ok ? 'text-green-800 bg-green-50 border-green-200' : 'text-red-700 bg-red-50 border-red-200'}`} role={message.ok ? 'status' : 'alert'}>
+          <p
+            className={`text-sm rounded-md p-3 border ${
+              message.ok
+                ? 't-panel-reveal text-emerald-900 bg-emerald-50 border-emerald-200'
+                : 't-shake text-red-800 bg-red-50 border-red-200'
+            }`}
+            role={message.ok ? 'status' : 'alert'}
+          >
             {message.text}
           </p>
         )}
@@ -556,7 +660,7 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
 
       <p className="text-xs text-neutral-500">
         Edited points: {totalPoints} of {MAX_EDIT_POINTS}.{' '}
-        Bold and Italic follow your edits. Accented letters and mirrored twins (b and d, p and q) are separate shapes and are not changed.
+        Bold and Italic follow your edits. Accented letters and mirrored twins (b/d, p/q) are separate shapes.
       </p>
     </div>
   );

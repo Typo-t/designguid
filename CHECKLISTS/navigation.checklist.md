@@ -61,6 +61,22 @@
 
 ---
 
+## Steve Krug Trunk-Test & Usability-Check
+
+Auf jeder beliebigen Unterseite ohne Vorkenntnis sofort beantwortbar:
+
+- [ ] **Site ID:** Ist sofort erkennbar, welche Website das ist? (Logo/Marke oben links, verlinkt zur Startseite)
+- [ ] **Page Name:** Ist sofort klar, auf welcher Seite ich bin? (Eindeutige H1/Überschrift, passend zum geklickten Link)
+- [ ] **Sections:** Sind die Hauptbereiche der Website in der persistenten globalen Navigation sichtbar?
+- [ ] **Local Options:** Sind meine Optionen/Unterpunkte auf dieser Ebene klar erkennbar?
+- [ ] **"You are here":** Zeigt ein aktiver Nav-State (und bei tiefer Hierarchie Breadcrumbs), wo ich mich befinde?
+- [ ] **Search / Escape:** Ist die Suche (falls relevant) sofort auffindbar und der Weg zurück zur Startseite eindeutig?
+- [ ] **Clickability:** Ist ohne Hover-Raten offensichtlich, was klickbar ist? (Klare Affordances, Hover-/Focus-/Active-States, kein Mystery-Meat UI)
+- [ ] **Eindeutige Labels:** Sind alle Nav-Labels wörtlich und selbsterklärend statt Jargon oder Marketing-Wortspielen?
+- [ ] **Zero Happy Talk:** Kein inhaltsleeres Einleitungs-Geplänkel (*"Herzlich willkommen…"*) und keine unnötigen Erklärungs-Anleitungen?
+
+---
+
 ## CD-Manual
 
 - [ ] Neue Section ins CD-Manual dokumentiert?

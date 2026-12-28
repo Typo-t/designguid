@@ -1,3 +1,6 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArchiveIcon, CheckIcon, DownloadIcon, ShareIcon } from './Icons';
+
 interface ActionsBarProps {
   styleLabel: string;
   disabled?: boolean;
@@ -9,27 +12,71 @@ interface ActionsBarProps {
 
 /** One element: pinned to the bottom edge on phones and tablets, inline in the preview card on desktop. */
 export function ActionsBar({ styleLabel, disabled, busy, onDownload, onFamily, onSave }: ActionsBarProps) {
+  const [downloaded, setDownloaded] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleDownload = () => {
+    onDownload();
+    setDownloaded(true);
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      setDownloaded(false);
+      timerRef.current = null;
+    }, 1800);
+  };
+
   const off = disabled || busy;
-  const secondary = `px-2.5 sm:px-3 py-2 min-h-[44px] rounded-md text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
-    off ? 'bg-neutral-100 text-neutral-400 cursor-not-allowed' : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-800'
-  }`;
+  const secondary =
+    'inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[48px] rounded-md text-xs sm:text-sm font-medium whitespace-nowrap bg-surface hover:bg-neutral-50 text-neutral-800 border border-neutral-300 disabled:bg-neutral-200 disabled:text-neutral-500 disabled:border-neutral-200 disabled:cursor-not-allowed t-press';
+
   return (
-    <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-neutral-200 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:static lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:border-0 lg:p-0">
+    <div className="fixed bottom-0 inset-x-0 z-30 bg-surface/95 backdrop-blur border-t border-neutral-200 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:static lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:border-0 lg:p-0">
       <div className="flex gap-2 max-w-7xl mx-auto">
         <button
-          onClick={onDownload}
+          type="button"
+          onClick={handleDownload}
           disabled={off}
-          className={`flex-1 px-4 py-2 min-h-[48px] rounded-md text-sm font-bold transition-colors ${
-            off ? 'bg-neutral-300 text-white cursor-not-allowed' : 'bg-primary-300 hover:bg-primary-400 text-white'
-          }`}
+          className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[48px] rounded-md text-sm font-bold bg-primary-600 hover:bg-primary-700 text-white disabled:bg-neutral-200 disabled:text-neutral-500 disabled:cursor-not-allowed t-press"
         >
-          Download<span className="hidden sm:inline"> {styleLabel}</span>
+          {downloaded ? (
+            <>
+              <CheckIcon className="w-4 h-4 shrink-0 t-success-check" />
+              <span>Downloaded!</span>
+            </>
+          ) : (
+            <>
+              <DownloadIcon className="w-4 h-4 shrink-0" />
+              <span>
+                Download<span className="hidden sm:inline"> {styleLabel}</span>
+              </span>
+            </>
+          )}
         </button>
-        <button onClick={onFamily} disabled={off} className={secondary} title="Regular, Bold, Italic and Bold Italic as a ZIP">
-          {busy ? 'Building…' : 'All 4 styles'}
+        <button
+          type="button"
+          onClick={onFamily}
+          disabled={off}
+          className={secondary}
+          title="Regular, Bold, Italic and Bold Italic as a ZIP"
+        >
+          <ArchiveIcon className="w-4 h-4 shrink-0" />
+          <span>{busy ? 'Building…' : 'All 4 styles'}</span>
         </button>
-        <button onClick={onSave} disabled={disabled} className={secondary} title="Add this font to the public library">
-          Save to library
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={disabled}
+          className={secondary}
+          title="Add this font to the public library"
+        >
+          <ShareIcon className="w-4 h-4 shrink-0" />
+          <span>Save to library</span>
         </button>
       </div>
     </div>
