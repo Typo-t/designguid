@@ -355,3 +355,10 @@ open), or "Join points" connects it with another open end (orange): ends on top 
 a straight line is added. These structural steps are stored per letter in `params.paths` as `[op, a, b]` triples
 (`src/lib/engine/skeleton.ts`: `applyPathOp`, `applyPaths`) and are applied to the original skeleton before the offsets in
 `params.edits`; offsets are carried over to the new points. Limits: 12 steps per letter, 80 in total. Undo/Redo cover them too.
+
+### UX rules
+
+The studio follows the UX laws of the knowledge base (`GUIDES/02_CONCEPT/ux_laws.md`, checklist `CHECKLISTS/ux-laws.checklist.md`):
+numbered steps (goal-gradient), presets and visible labels (recognition, Hick), "More controls" and the collapsed editor
+(progressive disclosure), instant local preview and visible chat feedback with Undo (Doherty, feedback loops), standard shortcuts
+(Jakob), 44 px targets (Fitts), detected provider and remembered alias (Tesler). Check new UI against the checklist.

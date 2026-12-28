@@ -63,6 +63,7 @@
 | Task | Read first |
 |---|---|
 | Design Concept (Form follows Function) | `GUIDES/02_CONCEPT/design_concept.md` |
+| UX laws as testable rules (Hick, Fitts, Doherty, Gestalt …) | `GUIDES/02_CONCEPT/ux_laws.md` |
 
 ### 03_EXECUTION (Deliverables)
 

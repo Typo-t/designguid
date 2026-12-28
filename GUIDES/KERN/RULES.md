@@ -109,6 +109,8 @@ Ergaenzend zu den 10 Geboten gilt fuer jede UI- und Content-Entscheidung **Krug'
 
 → Details in `GUIDES/03_EXECUTION/layouting.md` (§7), `GUIDES/03_EXECUTION/tone_of_voice.md` (§5) und `CHECKLISTS/navigation.checklist.md`.
 
+**UX-Gesetze (Konzept):** Hick, Fitts, Jakob, Doherty, Proximity/Similarity/Common region, Von Restorff, Goal-gradient u. a. sind als pruefbare Regeln in `GUIDES/02_CONCEPT/ux_laws.md` beschrieben. Im Design Concept die 3-5 wichtigsten als "UX priorities" festlegen, vor dem Deploy mit `CHECKLISTS/ux-laws.checklist.md` pruefen.
+
 ---
 
 ## Entscheidungs-Hierarchie
