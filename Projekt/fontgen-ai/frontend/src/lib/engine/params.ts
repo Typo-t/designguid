@@ -1,4 +1,4 @@
-import { Edits, Paths, sanitizeEdits, sanitizePaths } from './skeleton';
+import { Edits, Paths, Widths, sanitizeEdits, sanitizePaths, sanitizeWidths } from './skeleton';
 
 export interface FontParams {
   weight: number;
@@ -18,6 +18,8 @@ export interface FontParams {
   edits?: Edits;
   /** cut / join operations per letter (see skeleton.ts) */
   paths?: Paths;
+  /** variable per-node stroke width multipliers per letter (see skeleton.ts) */
+  widths?: Widths;
 }
 
 export type SerifStyle = 'none' | 'slab' | 'bracketed' | 'hairline';
@@ -40,7 +42,7 @@ export const DEFAULT_PARAMS: FontParams = {
 };
 
 export interface ParamSpec {
-  key: Exclude<keyof FontParams, 'terminal' | 'mono' | 'serif' | 'edits' | 'paths'>;
+  key: Exclude<keyof FontParams, 'terminal' | 'mono' | 'serif' | 'edits' | 'paths' | 'widths'>;
   label: string;
   min: number;
   max: number;
@@ -82,6 +84,8 @@ export function sanitizeParams(raw: unknown, base: FontParams = DEFAULT_PARAMS):
   if (!p.edits) delete p.edits;
   if ('paths' in r) p.paths = sanitizePaths(r.paths);
   if (!p.paths) delete p.paths;
+  if ('widths' in r) p.widths = sanitizeWidths(r.widths);
+  if (!p.widths) delete p.widths;
   return p;
 }
 

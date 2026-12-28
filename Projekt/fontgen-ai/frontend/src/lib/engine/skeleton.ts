@@ -123,20 +123,24 @@ export function writeOffsets(def: GlyphDef, offsets: Map<number, V>): number[] |
   return flat.length ? [collect(def).length, ...flat] : undefined;
 }
 
-/** Returns a copy of the glyph with the stored edits applied. */
-export function applyEdits(def: GlyphDef, stored: number[] | undefined): GlyphDef {
-  const offsets = readOffsets(def, stored);
+function applyOffsetMap(def: GlyphDef, offsets: Map<number, V>): GlyphDef {
   if (offsets.size === 0) return def;
   const slots = collect(def);
   const strokes: Stroke[] = def.skel.strokes.map(s => ({ ...s, segs: s.segs.map(g => ({ p: g.p.map(q => [q[0], q[1]] as V) })) }));
   const dots = def.skel.dots.map(d => ({ ...d }));
   offsets.forEach(([dx, dy], i) => {
+    if (i < 0 || i >= slots.length) return;
     for (const r of slots[i].refs) {
       if ('dot' in r) { dots[r.dot].x += dx; dots[r.dot].y += dy; }
       else { const q = strokes[r.stroke].segs[r.seg].p[r.pt]; q[0] += dx; q[1] += dy; }
     }
   });
   return { ...def, skel: { strokes, dots } };
+}
+
+/** Returns a copy of the glyph with the stored edits applied. */
+export function applyEdits(def: GlyphDef, stored: number[] | undefined): GlyphDef {
+  return applyOffsetMap(def, readOffsets(def, stored));
 }
 
 /** Validates untrusted edits (from a submission): known shape, integer offsets within limits, bounded size. */
@@ -325,5 +329,263 @@ export function sanitizePaths(raw: unknown): Paths | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-/** The skeleton of a letter with its operations and offsets applied. */
-export const shapeOf = (def: GlyphDef, paths: number[] | undefined, edits: number[] | undefined): GlyphDef => applyEdits(applyPaths(def, paths), edits);
+/* ── Variable per-node stroke widths ──────────────────────────────────────────────────────────────────────────────
+ * Stored format per glyph: [slotCount, slot, widthPct, slot, widthPct, ...] where widthPct is an integer in [25, 250]
+ * (100 = default 1.0 multiplier, omitted when sparse).
+ */
+export type Widths = Record<string, number[]>;
+export const MIN_WIDTH_PCT = 25;
+export const MAX_WIDTH_PCT = 250;
+
+/** Per-node width multipliers as a slot → multiplier (0.25..2.5) map, omitting default 1.0 (100%). */
+export function readWidths(def: GlyphDef, stored: number[] | undefined): Map<number, number> {
+  const out = new Map<number, number>();
+  if (!stored || stored.length < 1) return out;
+  const slots = collect(def);
+  if (stored[0] !== slots.length) return out;
+  for (let i = 1; i + 1 < stored.length; i += 2) {
+    const slot = stored[i], pct = stored[i + 1];
+    if (Number.isInteger(slot) && slot >= 0 && slot < slots.length && slots[slot].kind === 'node' && typeof pct === 'number' && isFinite(pct)) {
+      const clamped = Math.max(MIN_WIDTH_PCT, Math.min(MAX_WIDTH_PCT, Math.round(pct)));
+      if (clamped !== 100) out.set(slot, clamped / 100);
+    }
+  }
+  return out;
+}
+
+/** Encodes a slot → multiplier map into the sparse integer storage format. */
+export function writeWidths(def: GlyphDef, widths: Map<number, number>): number[] | undefined {
+  const flat: number[] = [];
+  [...widths.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .forEach(([slot, mult]) => {
+      const pct = Math.max(MIN_WIDTH_PCT, Math.min(MAX_WIDTH_PCT, Math.round(mult * 100)));
+      if (pct !== 100) flat.push(slot, pct);
+    });
+  return flat.length ? [collect(def).length, ...flat] : undefined;
+}
+
+/** Attaches per-node `widths` arrays to strokes that have at least one non-unit width multiplier. */
+export function applyWidths(def: GlyphDef, stored: number[] | undefined): GlyphDef {
+  const widths = readWidths(def, stored);
+  if (widths.size === 0) return def;
+  let at = 0;
+  const strokes: Stroke[] = def.skel.strokes.map(s => {
+    const n = s.segs.length;
+    if (n === 0) return s;
+    const nodeCount = s.closed ? n : n + 1;
+    const base = at;
+    at += nodeCount + 2 * s.segs.filter(g => g.p.length === 4).length;
+    let changed = false;
+    const arr = Array.from({ length: nodeCount }, (_, k) => {
+      const w = widths.get(base + k) ?? 1;
+      if (Math.abs(w - 1) > 1e-4) changed = true;
+      return w;
+    });
+    return changed ? { ...s, widths: arr } : s;
+  });
+  return { ...def, skel: { strokes, dots: def.skel.dots } };
+}
+
+/** Validates untrusted per-node widths (from a submission): known shape, integer percentages within limits, bounded size. */
+export function sanitizeWidths(raw: unknown): Widths | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Widths = {};
+  let points = 0;
+  for (const [ch, v] of Object.entries(raw as Record<string, unknown>)) {
+    if ([...ch].length !== 1 || !Array.isArray(v) || v.length < 3 || (v.length - 1) % 2 !== 0) continue;
+    const count = v[0];
+    if (!Number.isInteger(count) || count < 1 || count > 200) continue;
+    const clean: number[] = [count];
+    let ok = true;
+    for (let i = 1; i < v.length; i += 2) {
+      const [slot, pct] = [v[i], v[i + 1]];
+      if (!Number.isInteger(slot) || slot < 0 || slot >= count || typeof pct !== 'number' || !isFinite(pct)) { ok = false; break; }
+      const clamped = Math.max(MIN_WIDTH_PCT, Math.min(MAX_WIDTH_PCT, Math.round(pct)));
+      if (clamped !== 100) clean.push(slot, clamped);
+    }
+    if (!ok || clean.length < 3) continue;
+    points += (clean.length - 1) / 2;
+    if (points > MAX_EDIT_POINTS) break;
+    out[ch] = clean;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function unitVec(dx: number, dy: number): V {
+  const l = Math.hypot(dx, dy);
+  return l < 1e-9 ? [0, 0] : [dx / l, dy / l];
+}
+
+function segTanStart(p: V[]): V {
+  for (let i = 1; i < p.length; i++) {
+    const dx = p[i][0] - p[0][0], dy = p[i][1] - p[0][1];
+    if (Math.hypot(dx, dy) > 1e-9) return unitVec(dx, dy);
+  }
+  return [1, 0];
+}
+
+function segTanEnd(p: V[]): V {
+  const n = p.length;
+  for (let i = n - 2; i >= 0; i--) {
+    const dx = p[n - 1][0] - p[i][0], dy = p[n - 1][1] - p[i][1];
+    if (Math.hypot(dx, dy) > 1e-9) return unitVec(dx, dy);
+  }
+  return [1, 0];
+}
+
+/**
+ * Hobby / centripetal Catmull-Rom inspired auto-smoothing for Bézier handles at curve junctions.
+ * Aligns opposite handles along a chord-weighted smooth tangent (and aligns curve handles collinearly with adjacent
+ * straight lines) so transitions are guaranteed G1/G2 smooth without kinks or hubbels.
+ */
+export function autoSmoothOffsets(def: GlyphDef, offsets: Map<number, V>, onlySlot?: number): Map<number, V> {
+  const baseSlots = collect(def);
+  const next = new Map<number, V>();
+  offsets.forEach((v, k) => next.set(k, [v[0], v[1]]));
+
+  const posOf = (slot: number): V => {
+    const b = baseSlots[slot];
+    const o = next.get(slot);
+    return o ? [b.x + o[0], b.y + o[1]] : [b.x, b.y];
+  };
+
+  const setPos = (slot: number, target: V) => {
+    const b = baseSlots[slot];
+    const dx = Math.max(-MAX_EDIT_OFFSET, Math.min(MAX_EDIT_OFFSET, Math.round(target[0] - b.x)));
+    const dy = Math.max(-MAX_EDIT_OFFSET, Math.min(MAX_EDIT_OFFSET, Math.round(target[1] - b.y)));
+    if (dx === 0 && dy === 0) next.delete(slot);
+    else next.set(slot, [dx, dy]);
+  };
+
+  let at = 0;
+  for (const s of def.skel.strokes) {
+    const n = s.segs.length;
+    if (n === 0) continue;
+    const nodeCount = s.closed ? n : n + 1;
+    const base = at;
+    let h = base + nodeCount;
+    const segHandles: ([number, number] | null)[] = s.segs.map(g => {
+      if (g.p.length !== 4) return null;
+      const pair: [number, number] = [h, h + 1];
+      h += 2;
+      return pair;
+    });
+    at = h;
+
+    for (let k = 0; k < nodeCount; k++) {
+      const slot = base + k;
+      if (onlySlot !== undefined && slot !== onlySlot) continue;
+
+      const inSeg = k > 0 ? k - 1 : s.closed ? n - 1 : -1;
+      const outSeg = k < n ? k : s.closed ? 0 : -1;
+      if (inSeg === -1 || outSeg === -1) continue;
+
+      const hInSlot = segHandles[inSeg]?.[1];
+      const hOutSlot = segHandles[outSeg]?.[0];
+      if (hInSlot === undefined && hOutSlot === undefined) continue;
+
+      const pPrev = posOf(base + inSeg);
+      const pCurr = posOf(slot);
+      const pNext = posOf(base + ((k + 1) % nodeCount));
+      const dIn = Math.hypot(pCurr[0] - pPrev[0], pCurr[1] - pPrev[1]);
+      const dOut = Math.hypot(pNext[0] - pCurr[0], pNext[1] - pCurr[1]);
+      if (dIn < 1e-6 || dOut < 1e-6) continue;
+
+      if (hInSlot !== undefined && hOutSlot !== undefined) {
+        const vIn: V = [(pCurr[0] - pPrev[0]) / dIn, (pCurr[1] - pPrev[1]) / dIn];
+        const vOut: V = [(pNext[0] - pCurr[0]) / dOut, (pNext[1] - pCurr[1]) / dOut];
+        const wIn = Math.sqrt(dOut), wOut = Math.sqrt(dIn);
+        let tx = vIn[0] * wIn + vOut[0] * wOut;
+        let ty = vIn[1] * wIn + vOut[1] * wOut;
+        if (Math.hypot(tx, ty) < 1e-6) {
+          const curIn = posOf(hInSlot), curOut = posOf(hOutSlot);
+          tx = curOut[0] - curIn[0];
+          ty = curOut[1] - curIn[1];
+          if (Math.hypot(tx, ty) < 1e-6) { tx = -vIn[1]; ty = vIn[0]; }
+        }
+        const T = unitVec(tx, ty);
+
+        const curIn = posOf(hInSlot), curOut = posOf(hOutSlot);
+        const inDx = pCurr[0] - curIn[0], inDy = pCurr[1] - curIn[1];
+        const outDx = curOut[0] - pCurr[0], outDy = curOut[1] - pCurr[1];
+        const curLenIn = Math.hypot(inDx, inDy);
+        const curLenOut = Math.hypot(outDx, outDy);
+        const inDot = curLenIn > 1e-3 ? (inDx * T[0] + inDy * T[1]) / curLenIn : -1;
+        const outDot = curLenOut > 1e-3 ? (outDx * T[0] + outDy * T[1]) / curLenOut : -1;
+
+        const lenIn = inDot <= 0
+          ? 0.33 * dIn
+          : Math.max(0.22 * dIn, Math.min(0.42 * dIn, curLenIn));
+        const lenOut = outDot <= 0
+          ? 0.33 * dOut
+          : Math.max(0.22 * dOut, Math.min(0.42 * dOut, curLenOut));
+
+        setPos(hInSlot, [pCurr[0] - T[0] * lenIn, pCurr[1] - T[1] * lenIn]);
+        setPos(hOutSlot, [pCurr[0] + T[0] * lenOut, pCurr[1] + T[1] * lenOut]);
+      } else if (hOutSlot !== undefined) {
+        const T = unitVec(pCurr[0] - pPrev[0], pCurr[1] - pPrev[1]);
+        const curOut = posOf(hOutSlot);
+        const curLenOut = Math.hypot(curOut[0] - pCurr[0], curOut[1] - pCurr[1]);
+        const lenOut = curLenOut < 1e-3
+          ? 0.33 * dOut
+          : Math.max(0.22 * dOut, Math.min(0.42 * dOut, curLenOut));
+        setPos(hOutSlot, [pCurr[0] + T[0] * lenOut, pCurr[1] + T[1] * lenOut]);
+      } else if (hInSlot !== undefined) {
+        const T = unitVec(pNext[0] - pCurr[0], pNext[1] - pCurr[1]);
+        const curIn = posOf(hInSlot);
+        const curLenIn = Math.hypot(pCurr[0] - curIn[0], pCurr[1] - curIn[1]);
+        const lenIn = curLenIn < 1e-3
+          ? 0.33 * dIn
+          : Math.max(0.22 * dIn, Math.min(0.42 * dIn, curLenIn));
+        setPos(hInSlot, [pCurr[0] - T[0] * lenIn, pCurr[1] - T[1] * lenIn]);
+      }
+    }
+  }
+  return next;
+}
+
+/** Position, unit tangent, unit normal, and stroke pen scale at a given node slot (with current offsets applied). */
+export function nodeNormalAt(
+  def: GlyphDef,
+  offsets: Map<number, V>,
+  slot: number
+): { pos: V; tangent: V; normal: V; strokeScale: { a: number; b: number } } | null {
+  const L = locate(def, slot);
+  if (!L) return null;
+  const edited = applyOffsetMap(def, offsets);
+  const stroke = edited.skel.strokes[L.si];
+  const segs = stroke.segs;
+  const pos: V = L.k < L.n
+    ? [segs[L.k].p[0][0], segs[L.k].p[0][1]]
+    : [segs[L.n - 1].p[segs[L.n - 1].p.length - 1][0], segs[L.n - 1].p[segs[L.n - 1].p.length - 1][1]];
+
+  const inSeg = L.k > 0 ? segs[L.k - 1] : L.closed ? segs[L.n - 1] : null;
+  const outSeg = L.k < L.n ? segs[L.k] : L.closed ? segs[0] : null;
+  let T: V;
+  if (inSeg && outSeg) {
+    const t1 = segTanEnd(inSeg.p), t2 = segTanStart(outSeg.p);
+    const sum = unitVec(t1[0] + t2[0], t1[1] + t2[1]);
+    T = sum[0] === 0 && sum[1] === 0 ? t2 : sum;
+  } else if (outSeg) {
+    T = segTanStart(outSeg.p);
+  } else if (inSeg) {
+    T = segTanEnd(inSeg.p);
+  } else {
+    T = [1, 0];
+  }
+  return {
+    pos,
+    tangent: T,
+    normal: [-T[1], T[0]],
+    strokeScale: { a: stroke.scale?.a ?? 1, b: stroke.scale?.b ?? 1 }
+  };
+}
+
+/** The skeleton of a letter with its operations, offsets, and per-node widths applied. */
+export const shapeOf = (
+  def: GlyphDef,
+  paths: number[] | undefined,
+  edits: number[] | undefined,
+  widths?: number[] | undefined
+): GlyphDef => applyWidths(applyEdits(applyPaths(def, paths), edits), widths);

@@ -257,3 +257,15 @@ export function CopyIcon({ className = 'w-4 h-4' }: IconProps) {
     </svg>
   );
 }
+
+export function SmoothCurveIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M4 18C6 9 18 9 20 18" />
+      <path d="M5 10h14" />
+      <circle cx="12" cy="10" r="2.25" fill="currentColor" stroke="none" />
+      <circle cx="5" cy="10" r="1.5" />
+      <circle cx="19" cy="10" r="1.5" />
+    </svg>
+  );
+}

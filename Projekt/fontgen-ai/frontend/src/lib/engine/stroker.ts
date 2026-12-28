@@ -16,6 +16,8 @@ export interface Stroke {
   capEnd?: Cap;
   /** scales the pen for this stroke only (thin serifs and beaks) */
   scale?: { a?: number; b?: number };
+  /** optional per-node stroke width multipliers (default 1 when omitted) */
+  widths?: number[];
 }
 
 /** Elliptical pen: a = half width of vertical stems, b = half thickness of horizontal strokes. */
@@ -32,6 +34,9 @@ export interface StrokeOptions {
 type Piece = V[];
 
 const MITER_LIMIT = 4;
+
+const smoothstep = (t: number) => t * t * (3 - 2 * t);
+const scalePen = (pen: Pen, w: number): Pen => (Math.abs(w - 1) < 1e-4 ? pen : { a: pen.a * w, b: pen.b * w });
 
 function tan0(s: SkSeg): V {
   const p = s.p;
@@ -79,15 +84,19 @@ function applyCut(pt: V, T: V, cut: Cut): V {
   return [cut.val, pt[1] + T[1] * s];
 }
 
-function sideChain(segs: SkSeg[], closed: boolean, pen: Pen, side: 1 | -1, cutS: Cut | null, cutE: Cut | null, tol: number): Piece[] {
+function sideChain(segs: SkSeg[], closed: boolean, pen: Pen, side: 1 | -1, cutS: Cut | null, cutE: Cut | null, tol: number, widths?: number[]): Piece[] {
   const n = segs.length;
+  const nodeCount = closed ? n : n + 1;
   const S: V[] = [], E: V[] = [];
   const bevel: boolean[] = new Array(n).fill(false);
+  const jointTan: (V | null)[] = new Array(n).fill(null);
 
   for (let i = 0; i < n; i++) {
     const p = segs[i].p;
-    S[i] = add(p[0], offset(pen, tan0(segs[i]), side));
-    E[i] = add(p[p.length - 1], offset(pen, tan1(segs[i]), side));
+    const w0 = widths?.[i] ?? 1;
+    const w1 = widths?.[(i + 1) % nodeCount] ?? 1;
+    S[i] = add(p[0], offset(scalePen(pen, w0), tan0(segs[i]), side));
+    E[i] = add(p[p.length - 1], offset(scalePen(pen, w1), tan1(segs[i]), side));
   }
 
   const joints = closed ? n : n - 1;
@@ -96,15 +105,17 @@ function sideChain(segs: SkSeg[], closed: boolean, pen: Pen, side: 1 | -1, cutS:
     const Ti = tan1(segs[i]), Tj = tan0(segs[j]);
     const c = cross(Ti, Tj), d = dot(Ti, Tj);
     const P = segs[i].p[segs[i].p.length - 1];
-    if (d > 0.9945) {
+    const wJ = widths?.[(i + 1) % nodeCount] ?? 1;
+    if (d > 0.97) {
       const m: V = [(E[i][0] + S[j][0]) / 2, (E[i][1] + S[j][1]) / 2];
       E[i] = m; S[j] = m;
+      jointTan[i] = norm(add(Ti, Tj));
     } else if (Math.abs(c) < 1e-6) {
       bevel[i] = true;
     } else {
       const s = cross(sub(S[j], E[i]), Tj) / c;
       const X = add(E[i], mul(Ti, s));
-      if (dist(X, P) <= MITER_LIMIT * Math.max(pen.a, pen.b)) { E[i] = X; S[j] = X; }
+      if (dist(X, P) <= MITER_LIMIT * Math.max(pen.a, pen.b) * wJ) { E[i] = X; S[j] = X; }
       else bevel[i] = true;
     }
   }
@@ -117,18 +128,37 @@ function sideChain(segs: SkSeg[], closed: boolean, pen: Pen, side: 1 | -1, cutS:
   const pieces: Piece[] = [];
   for (let i = 0; i < n; i++) {
     const s = segs[i];
+    const w0 = widths?.[i] ?? 1;
+    const w1 = widths?.[(i + 1) % nodeCount] ?? 1;
+    const startTan = (i > 0 ? jointTan[i - 1] : closed ? jointTan[n - 1] : null) ?? tan0(s);
+    const endTan = ((closed || i < n - 1) ? jointTan[i] : null) ?? tan1(s);
     if (s.p.length === 2) {
-      pieces.push([S[i], E[i]]);
+      if (Math.abs(w1 - w0) < 1e-4) {
+        pieces.push([S[i], E[i]]);
+      } else {
+        const K = 16;
+        const tLine = tan0(s);
+        const pts: V[] = [S[i]];
+        for (let k = 1; k < K; k++) {
+          const t = k / K;
+          const pt: V = [s.p[0][0] + (s.p[1][0] - s.p[0][0]) * t, s.p[0][1] + (s.p[1][1] - s.p[0][1]) * t];
+          const wt = w0 + (w1 - w0) * smoothstep(t);
+          pts.push(add(pt, offset(scalePen(pen, wt), tLine, side)));
+        }
+        pts.push(E[i]);
+        for (const c of fitCurve(pts, startTan, neg(endTan), tol)) pieces.push(c);
+      }
     } else {
       const poly = dist(s.p[0], s.p[1]) + dist(s.p[1], s.p[2]) + dist(s.p[2], s.p[3]);
       const K = Math.min(48, Math.max(10, Math.ceil(poly / 8)));
       const pts: V[] = [S[i]];
       for (let k = 1; k < K; k++) {
         const t = k / K;
-        pts.push(add(cubicAt(s.p, t), offset(pen, tanAt(s, t), side)));
+        const wt = w0 + (w1 - w0) * smoothstep(t);
+        pts.push(add(cubicAt(s.p, t), offset(scalePen(pen, wt), tanAt(s, t), side)));
       }
       pts.push(E[i]);
-      for (const c of fitCurve(pts, tan0(s), neg(tan1(s)), tol)) pieces.push(c);
+      for (const c of fitCurve(pts, startTan, neg(endTan), tol)) pieces.push(c);
     }
     if (bevel[i] && (closed || i < n - 1)) pieces.push([E[i], S[(i + 1) % n]]);
   }
@@ -176,8 +206,8 @@ export function strokeToContours(stroke: Stroke, basePen: Pen, opts: StrokeOptio
   const tol = opts.tolerance ?? 0.7;
 
   if (stroke.closed) {
-    const l = toContour(sideChain(segs, true, pen, 1, null, null, tol));
-    const r = toContour(sideChain(segs, true, pen, -1, null, null, tol));
+    const l = toContour(sideChain(segs, true, pen, 1, null, null, tol, stroke.widths));
+    const r = toContour(sideChain(segs, true, pen, -1, null, null, tol, stroke.widths));
     const lOuter = Math.abs(area(l)) >= Math.abs(area(r));
     return [orient(l, lOuter), orient(r, !lOuter)];
   }
@@ -191,13 +221,16 @@ export function strokeToContours(stroke: Stroke, basePen: Pen, opts: StrokeOptio
   const cutS: Cut | null = capS === 'hcut' ? { axis: 'y', val: P0[1] } : capS === 'vcut' ? { axis: 'x', val: P0[0] } : null;
   const cutE: Cut | null = capE === 'hcut' ? { axis: 'y', val: P1[1] } : capE === 'vcut' ? { axis: 'x', val: P1[0] } : null;
 
-  const L = sideChain(segs, false, pen, 1, cutS, cutE, tol);
-  const R = sideChain(segs, false, pen, -1, cutS, cutE, tol);
+  const L = sideChain(segs, false, pen, 1, cutS, cutE, tol, stroke.widths);
+  const R = sideChain(segs, false, pen, -1, cutS, cutE, tol, stroke.widths);
+
+  const wStart = stroke.widths?.[0] ?? 1;
+  const wEnd = stroke.widths?.[stroke.closed ? 0 : segs.length] ?? 1;
 
   const pieces: Piece[] = [...L];
-  pieces.push(...(capE === 'round' ? roundCap(endOf(L), endOf(R), P1, T1, pen, true) : [[endOf(L), endOf(R)]]));
+  pieces.push(...(capE === 'round' ? roundCap(endOf(L), endOf(R), P1, T1, scalePen(pen, wEnd), true) : [[endOf(L), endOf(R)]]));
   pieces.push(...reversePieces(R));
-  pieces.push(...(capS === 'round' ? roundCap(startOf(R), startOf(L), P0, T0, pen, false) : [[startOf(R), startOf(L)]]));
+  pieces.push(...(capS === 'round' ? roundCap(startOf(R), startOf(L), P0, T0, scalePen(pen, wStart), false) : [[startOf(R), startOf(L)]]));
 
   return [orient(toContour(pieces), true)];
 }

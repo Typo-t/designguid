@@ -6,8 +6,8 @@ import { FontParams, computeMetrics } from '../lib/engine/params';
 import { ApiProvider } from '../lib/llm';
 import { adaptToStyle } from '../lib/styleTransfer';
 import {
-  Edits, MAX_EDIT_POINTS, MAX_PATH_OPS, MAX_TOTAL_PATH_OPS, OP_CUT, OP_JOIN, OP_MERGE, Paths,
-  adjacencyOf, applyEdits, applyPathOp, applyPaths, editedPointCount, nodeRole, readOffsets, slotsOf, writeOffsets
+  Edits, MAX_EDIT_POINTS, MAX_PATH_OPS, MAX_TOTAL_PATH_OPS, MAX_WIDTH_PCT, MIN_WIDTH_PCT, OP_CUT, OP_JOIN, OP_MERGE, Paths, Widths,
+  adjacencyOf, applyEdits, applyPathOp, applyPaths, autoSmoothOffsets, editedPointCount, nodeNormalAt, nodeRole, readOffsets, readWidths, slotsOf, writeOffsets, writeWidths
 } from '../lib/engine/skeleton';
 import { Disclosure } from './Disclosure';
 import {
@@ -18,6 +18,7 @@ import {
   RedoIcon,
   ResetIcon,
   ScissorsIcon,
+  SmoothCurveIcon,
   SparkIcon,
   UndoIcon,
 } from './Icons';
@@ -65,17 +66,25 @@ const withEdit = (edits: Edits | undefined, ch: string, value: number[] | undefi
 interface Snapshot {
   edits?: Edits;
   paths?: Paths;
+  widths?: Widths;
 }
-const snapshotOf = (p: FontParams): Snapshot => ({ edits: p.edits, paths: p.paths });
+const snapshotOf = (p: FontParams): Snapshot => ({ edits: p.edits, paths: p.paths, widths: p.widths });
 const withSnapshot = (p: FontParams, s: Snapshot): FontParams => {
-  const next: FontParams = { ...p, edits: s.edits, paths: s.paths };
+  const next: FontParams = { ...p, edits: s.edits, paths: s.paths, widths: s.widths };
   if (!next.edits) delete next.edits;
   if (!next.paths) delete next.paths;
+  if (!next.widths) delete next.widths;
   return next;
 };
 const withPaths = (paths: Paths | undefined, ch: string, value: number[] | undefined): Paths | undefined => {
   const next: Paths = { ...(paths ?? {}) };
   if (value && value.length) next[ch] = value;
+  else delete next[ch];
+  return Object.keys(next).length ? next : undefined;
+};
+const withWidths = (widths: Widths | undefined, ch: string, value: number[] | undefined): Widths | undefined => {
+  const next: Widths = { ...(widths ?? {}) };
+  if (value) next[ch] = value;
   else delete next[ch];
   return Object.keys(next).length ? next : undefined;
 };
@@ -89,6 +98,7 @@ const SVG_OUTLINE_STROKE = 'hsl(var(--color-neutral-500, 28 8% 45%))';
 const SVG_SKELETON = 'hsl(var(--color-neutral-900, 240 6% 10%))';
 const SVG_HANDLE_LINE = 'hsl(var(--color-neutral-400, 30 10% 62%))';
 const OPEN_END = 'hsl(var(--color-primary-600, 14 76% 36%))';
+const WIDTH_ACCENT = '#0d9488';
 
 const btn =
   't-press inline-flex items-center justify-center gap-1.5 px-3 min-h-[48px] rounded-md text-sm font-medium bg-surface hover:bg-neutral-50 text-neutral-800 border border-neutral-300 disabled:bg-neutral-200 disabled:text-neutral-500 disabled:border-neutral-200 disabled:cursor-not-allowed transition-colors';
@@ -100,6 +110,8 @@ const btn =
 export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProps) {
   const [ch, setCh] = useState('G');
   const [live, setLive] = useState<Map<number, V> | null>(null);
+  const [liveWidths, setLiveWidths] = useState<Map<number, number> | null>(null);
+  const [handleMode, setHandleMode] = useState<'smooth' | 'corner'>('smooth');
   const [focus, setFocus] = useState<number | null>(null);
   const [past, setPast] = useState<Snapshot[]>([]);
   const [future, setFuture] = useState<Snapshot[]>([]);
@@ -115,7 +127,18 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
   useEffect(() => { latest.current = params; }, [params]);
   const group = useRef<SVGGElement>(null);
   const drag = useRef<{ slot: number; grab: V; start: Map<number, V>; from: V; moved: boolean } | null>(null);
+  const widthDrag = useRef<{ slot: number; pos: V; normal: V; baseHalf: number; start: Map<number, number>; latest: Map<number, number> | null } | null>(null);
+  const sliderWidths = useRef<Map<number, number> | null>(null);
   const lastTap = useRef<{ slot: number; t: number } | null>(null);
+
+  const selectChar = (nextCh: string) => {
+    setCh(nextCh);
+    setSel(null);
+    setJoinFrom(null);
+    setPathNote(null);
+    setLive(null);
+    setLiveWidths(null);
+  };
 
   const m = useMemo(() => computeMetrics(params), [params.weight, params.width, params.xHeight, params.contrast]); // eslint-disable-line react-hooks/exhaustive-deps
   const defs = useMemo(() => buildDefs({ m, squareness: params.squareness }), [m, params.squareness]);
@@ -125,13 +148,21 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
   const slots = useMemo(() => slotsOf(base), [base]);
   const adjacency = useMemo(() => adjacencyOf(base), [base]);
   const offsets = live ?? readOffsets(base, params.edits?.[ch]);
+  const widthsMap = liveWidths ?? readWidths(base, params.widths?.[ch]);
 
   const stored = live ? writeOffsets(base, live) : params.edits?.[ch];
+  const storedWidths = liveWidths ? writeWidths(base, liveWidths) : params.widths?.[ch];
   const edited = useMemo(() => applyEdits(base, stored), [base, stored]);
 
   // Outline preview in skeleton space (upright, proportional) so a dragged point stays under the pointer
   const outline = useMemo(() => {
-    const p: FontParams = { ...params, slant: 0, mono: false, edits: withEdit(params.edits, ch, stored) };
+    const p: FontParams = {
+      ...params,
+      slant: 0,
+      mono: false,
+      edits: withEdit(params.edits, ch, stored),
+      widths: withWidths(params.widths, ch, storedWidths),
+    };
     const g = buildGlyphs(p, ch).glyphs[0];
     if (!g) return '';
     const X = (v: number) => Math.round((v - g.shift) * 10) / 10;
@@ -142,7 +173,7 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
       d += 'Z';
     }
     return d;
-  }, [params, ch, stored]);
+  }, [params, ch, stored, storedWidths]);
 
   const pos = (i: number): V => {
     const o = offsets.get(i);
@@ -161,6 +192,13 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
       return n;
     });
     onChange({ ...params, edits: next });
+  };
+  const commitWidths = (value: number[] | undefined) => {
+    const next = withWidths(params.widths, ch, value);
+    if (JSON.stringify(next) === JSON.stringify(params.widths)) return;
+    setPast((p) => [...p.slice(-100), snapshotOf(params)]);
+    setFuture([]);
+    onChange(withSnapshot(params, { edits: params.edits, paths: params.paths, widths: next }));
   };
 
   const adapt = async () => {
@@ -209,8 +247,8 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
     return [sx, sy];
   };
 
-  /** Sets a point to an absolute position; its handles travel with it. */
-  const moveTo = (start: Map<number, V>, slot: number, x: number, y: number, free = false): Map<number, V> => {
+  /** Sets a point to an absolute position; its handles travel with it (and opposite handles stay G1-smooth when coupled). */
+  const moveTo = (start: Map<number, V>, slot: number, x: number, y: number, free = false, coupleHandles = false): Map<number, V> => {
     const next = new Map(start);
     const [bx, by] = [slots[slot].x, slots[slot].y];
     const [nx, ny] = snap(slot, x, y, free);
@@ -225,8 +263,64 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
           next.set(i, [Math.max(-250, Math.min(250, h[0] + inc[0])), Math.max(-250, Math.min(250, h[1] + inc[1]))]);
         }
       });
+    } else if (slots[slot].kind === 'handle' && coupleHandles && slots[slot].anchor !== undefined) {
+      const anchorSlot = slots[slot].anchor as number;
+      const partnerSlot = slots.findIndex((s, i) => s.kind === 'handle' && s.anchor === anchorSlot && i !== slot);
+      if (partnerSlot !== -1) {
+        const ao = start.get(anchorSlot) ?? [0, 0];
+        const ax = slots[anchorSlot].x + ao[0];
+        const ay = slots[anchorSlot].y + ao[1];
+        const v1x = bx + o[0] - ax;
+        const v1y = by + o[1] - ay;
+        const len1 = Math.hypot(v1x, v1y);
+        const po = start.get(partnerSlot) ?? [0, 0];
+        const len2 = Math.hypot(slots[partnerSlot].x + po[0] - ax, slots[partnerSlot].y + po[1] - ay);
+        if (len1 > 1 && len2 > 0.5) {
+          const h2x = ax - (v1x / len1) * len2;
+          const h2y = ay - (v1y / len1) * len2;
+          next.set(partnerSlot, [
+            Math.max(-250, Math.min(250, Math.round(h2x - slots[partnerSlot].x))),
+            Math.max(-250, Math.min(250, Math.round(h2y - slots[partnerSlot].y))),
+          ]);
+        }
+      }
     }
     return editedPointCount(withEdit(params.edits, ch, writeOffsets(base, next))) > MAX_EDIT_POINTS ? start : next;
+  };
+
+  const widthInfo = useMemo(() => {
+    if (sel === null || slots[sel]?.kind !== 'node') return null;
+    const info = nodeNormalAt(base, offsets, sel);
+    if (!info) return null;
+    const pa = m.a * info.strokeScale.a;
+    const pb = m.b * info.strokeScale.b;
+    const [nx, ny] = info.normal;
+    const baseHalf = Math.sqrt(pa * pa * nx * nx + pb * pb * ny * ny) || m.a;
+    const w = widthsMap.get(sel) ?? 1;
+    const curHalf = baseHalf * w;
+    return {
+      ...info,
+      baseHalf,
+      w,
+      curHalf,
+      pPlus: [info.pos[0] + nx * curHalf, info.pos[1] + ny * curHalf] as V,
+      pMinus: [info.pos[0] - nx * curHalf, info.pos[1] - ny * curHalf] as V,
+    };
+  }, [sel, slots, base, offsets, m.a, m.b, widthsMap]);
+
+  const downWidth = (e: PointerEvent<SVGElement>) => {
+    if (sel === null || !widthInfo) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    widthDrag.current = {
+      slot: sel,
+      pos: widthInfo.pos,
+      normal: widthInfo.normal,
+      baseHalf: widthInfo.baseHalf,
+      start: new Map(widthsMap),
+      latest: null,
+    };
   };
 
   const down = (slot: number) => (e: PointerEvent<SVGElement>) => {
@@ -243,6 +337,19 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
     drag.current = { slot, grab: [f[0] - p[0], f[1] - p[1]], start: new Map(offsets), from: f, moved: false };
   };
   const move = (e: PointerEvent<SVGElement>) => {
+    const wd = widthDrag.current;
+    if (wd) {
+      const f = toFont(e);
+      const proj = Math.abs((f[0] - wd.pos[0]) * wd.normal[0] + (f[1] - wd.pos[1]) * wd.normal[1]);
+      const step = e.shiftKey ? 1 : 5;
+      const pct = Math.max(MIN_WIDTH_PCT, Math.min(MAX_WIDTH_PCT, Math.round(((proj / wd.baseHalf) * 100) / step) * step));
+      const next = new Map(wd.start);
+      if (pct === 100) next.delete(wd.slot);
+      else next.set(wd.slot, pct / 100);
+      wd.latest = next;
+      setLiveWidths(next);
+      return;
+    }
     const d = drag.current;
     if (!d) return;
     const f = toFont(e);
@@ -261,9 +368,17 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
       ty = origin[1] + v[1];
       free = true;
     }
-    setLive(moveTo(d.start, d.slot, tx, ty, free));
+    const coupleHandles = handleMode === 'smooth' && !e.altKey;
+    setLive(moveTo(d.start, d.slot, tx, ty, free, coupleHandles));
   };
   const up = () => {
+    const wd = widthDrag.current;
+    if (wd) {
+      widthDrag.current = null;
+      if (wd.latest) commitWidths(writeWidths(base, wd.latest));
+      setLiveWidths(null);
+      return;
+    }
     const d = drag.current;
     drag.current = null;
     if (d && d.moved && live) {
@@ -323,7 +438,62 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
     if (!dx && !dy) return;
     e.preventDefault();
     const p = pos(slot);
-    commit(writeOffsets(base, moveTo(offsets, slot, p[0] + dx, p[1] + dy)));
+    commit(writeOffsets(base, moveTo(offsets, slot, p[0] + dx, p[1] + dy, false, handleMode === 'smooth' && !e.altKey)));
+  };
+
+  const widthKey = (e: ReactKeyboardEvent<SVGElement>) => {
+    if (sel === null || slots[sel]?.kind !== 'node') return;
+    const delta = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? (e.shiftKey ? 1 : 5) : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -(e.shiftKey ? 1 : 5) : 0;
+    if (!delta) return;
+    e.preventDefault();
+    const curPct = Math.round((widthsMap.get(sel) ?? 1) * 100);
+    const nextPct = Math.max(MIN_WIDTH_PCT, Math.min(MAX_WIDTH_PCT, curPct + delta));
+    const next = new Map(widthsMap);
+    if (nextPct === 100) next.delete(sel);
+    else next.set(sel, nextPct / 100);
+    commitWidths(writeWidths(base, next));
+  };
+
+  const smoothLetter = () => {
+    const next = autoSmoothOffsets(base, offsets);
+    const encoded = writeOffsets(base, next);
+    if (editedPointCount(withEdit(params.edits, ch, encoded)) > MAX_EDIT_POINTS) return;
+    commit(encoded);
+  };
+
+  const smoothSelectedNode = () => {
+    if (sel === null || slots[sel]?.kind !== 'node') return;
+    const next = autoSmoothOffsets(base, offsets, sel);
+    const encoded = writeOffsets(base, next);
+    if (editedPointCount(withEdit(params.edits, ch, encoded)) > MAX_EDIT_POINTS) return;
+    commit(encoded);
+  };
+
+  const updateSelectedWidthLive = (pct: number) => {
+    if (sel === null || slots[sel]?.kind !== 'node') return;
+    const clamped = Math.max(MIN_WIDTH_PCT, Math.min(MAX_WIDTH_PCT, Math.round(pct)));
+    const next = new Map(widthsMap);
+    if (clamped === 100) next.delete(sel);
+    else next.set(sel, clamped / 100);
+    sliderWidths.current = next;
+    setLiveWidths(next);
+  };
+
+  const commitSliderWidth = () => {
+    if (!sliderWidths.current) return;
+    const next = sliderWidths.current;
+    sliderWidths.current = null;
+    commitWidths(writeWidths(base, next));
+    setLiveWidths(null);
+  };
+
+  const resetSelectedWidth = () => {
+    if (sel === null || slots[sel]?.kind !== 'node') return;
+    const next = new Map(widthsMap);
+    next.delete(sel);
+    sliderWidths.current = null;
+    setLiveWidths(null);
+    commitWidths(writeWidths(base, next));
   };
 
   const undo = () => {
@@ -367,7 +537,12 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
     setSel(null);
     setJoinFrom(null);
     setPathNote(null);
-    onChange(withSnapshot(params, { edits: withEdit(params.edits, ch, undefined), paths: withPaths(params.paths, ch, undefined) }));
+    setLiveWidths(null);
+    onChange(withSnapshot(params, {
+      edits: withEdit(params.edits, ch, undefined),
+      paths: withPaths(params.paths, ch, undefined),
+      widths: withWidths(params.widths, ch, undefined),
+    }));
   };
   const resetAll = () => {
     setPast((p) => [...p.slice(-100), snapshotOf(params)]);
@@ -375,10 +550,11 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
     setSel(null);
     setJoinFrom(null);
     setPathNote(null);
+    setLiveWidths(null);
     onChange(withSnapshot(params, {}));
   };
 
-  /** Cut or join: changes the structure of the letter; offsets already made are carried over to the new points. */
+  /** Cut or join: changes the structure of the letter; offsets and widths already made are carried over to the new points. */
   const structural = (code: number, a: number, b = 0) => {
     const ops = params.paths?.[ch] ?? [];
     const total = Object.values(params.paths ?? {}).reduce((n, v) => n + v.length / 3, 0);
@@ -395,9 +571,13 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
     }
     const old = readOffsets(base, params.edits?.[ch]);
     const carried = new Map<number, V>();
+    const oldWidths = readWidths(base, params.widths?.[ch]);
+    const carriedWidths = new Map<number, number>();
     r.map.forEach((from, i) => {
       const o = from >= 0 ? old.get(from) : undefined;
       if (o) carried.set(i, [o[0], o[1]]);
+      const w = from >= 0 ? oldWidths.get(from) : undefined;
+      if (w !== undefined) carriedWidths.set(i, w);
     });
     setPast((p) => [...p.slice(-100), snapshotOf(params)]);
     setFuture([]);
@@ -405,19 +585,28 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
     setSel(null);
     setJoinFrom(null);
     setPathNote(null);
-    onChange(withSnapshot(params, { edits: withEdit(params.edits, ch, writeOffsets(r.def, carried)), paths: withPaths(params.paths, ch, [...ops, code, a, b]) }));
+    setLiveWidths(null);
+    onChange(withSnapshot(params, {
+      edits: withEdit(params.edits, ch, writeOffsets(r.def, carried)),
+      paths: withPaths(params.paths, ch, [...ops, code, a, b]),
+      widths: withWidths(params.widths, ch, writeWidths(r.def, carriedWidths)),
+    }));
   };
 
   const selRole = sel !== null ? roles[sel] : null;
   const canCut = selRole === 'inner' || selRole === 'ring';
   const canJoin = selRole === 'end';
+  const hasCurves = useMemo(() => slots.some((s) => s.kind === 'handle'), [slots]);
+  const selIsNode = sel !== null && slots[sel]?.kind === 'node';
+  const selHasHandles = selIsNode && (adjacency.get(sel)?.some((a) => a.handle !== undefined) ?? false);
+  const selWidthPct = selIsNode ? Math.round((widthsMap.get(sel) ?? 1) * 100) : 100;
   const joinWith = (target: number) => {
     if (joinFrom === null) return;
     const a = pos(joinFrom), b = pos(target);
     structural(Math.hypot(a[0] - b[0], a[1] - b[1]) < 2.5 ? OP_MERGE : OP_JOIN, joinFrom, target);
   };
 
-  const step = (n: number) => setCh(CHARS[(CHARS.indexOf(ch) + n + CHARS.length) % CHARS.length]);
+  const step = (n: number) => selectChar(CHARS[(CHARS.indexOf(ch) + n + CHARS.length) % CHARS.length]);
 
   const pathOf = (s: { segs: { p: V[] }[]; closed?: boolean }) => {
     let d = '';
@@ -432,7 +621,8 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
   const minX = -80, width = base.w + 160;
   const top = m.asc + 70, bottom = -m.desc - 70;
   const guides: [number, string][] = [[m.asc, 'asc'], [m.cap, 'cap'], [m.xh, 'x'], [0, '0'], [-m.desc, 'desc']];
-  const editedChars = [...new Set([...Object.keys(params.edits ?? {}), ...Object.keys(params.paths ?? {})])];
+  const editedChars = [...new Set([...Object.keys(params.edits ?? {}), ...Object.keys(params.paths ?? {}), ...Object.keys(params.widths ?? {})])];
+  const hasLetterEdits = Boolean(params.edits?.[ch] || params.paths?.[ch] || params.widths?.[ch]);
 
   return (
     <div className="space-y-3">
@@ -449,14 +639,19 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
           <span className="w-3 h-3 rounded-full border-2 border-primary-600 bg-surface inline-block shrink-0" aria-hidden="true" />
           <span>Open end</span>
         </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rotate-45 inline-block shrink-0" style={{ backgroundColor: WIDTH_ACCENT }} aria-hidden="true" />
+          <span>Width handle</span>
+        </span>
       </div>
 
       <Disclosure title="Controls & shortcuts" titleClassName="text-neutral-700">
         <ul className="text-xs text-neutral-600 space-y-1.5 list-disc list-inside leading-relaxed">
           <li>Drag points to reshape the skeleton; points snap to metric guides.</li>
-          <li>Hold <kbd className="px-1 py-0.5 rounded-sm bg-neutral-100 border border-neutral-300 font-mono text-[11px] text-neutral-800">Shift</kbd> while dragging to constrain to 45° steps.</li>
+          <li><strong>Smooth</strong> keeps opposite handles aligned (hold <kbd className="px-1 py-0.5 rounded-sm bg-neutral-100 border border-neutral-300 font-mono text-[11px] text-neutral-800">Alt</kbd> to break); use <strong>Corner</strong> for sharp angles.</li>
+          <li>Hold <kbd className="px-1 py-0.5 rounded-sm bg-neutral-100 border border-neutral-300 font-mono text-[11px] text-neutral-800">Shift</kbd> while dragging for 45° steps or 1% width precision.</li>
           <li>Double-click a node to align its line or handles horizontally, then vertically.</li>
-          <li>Select a point to <strong>Cut</strong> a line or <strong>Join</strong> two open ends.</li>
+          <li>Select a node to drag its teal <strong>Width handles</strong>, smooth curves, or <strong>Cut / Join</strong> paths.</li>
           <li>Nudge focused points with Arrow keys; <kbd className="px-1 py-0.5 rounded-sm bg-neutral-100 border border-neutral-300 font-mono text-[11px] text-neutral-800">Ctrl/Cmd + Z</kbd> undoes.</li>
         </ul>
       </Disclosure>
@@ -467,12 +662,12 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
         </button>
         <select
           value={ch}
-          onChange={(e) => setCh(e.target.value)}
+          onChange={(e) => selectChar(e.target.value)}
           aria-label="Letter to edit"
           className="flex-1 min-h-[48px] px-3 border border-neutral-300 rounded-md bg-surface text-neutral-900 text-base font-medium"
         >
           {CHARS.map((c) => (
-            <option key={c} value={c}>{c}{params.edits?.[c] || params.paths?.[c] ? '  •  edited' : ''}</option>
+            <option key={c} value={c}>{c}{params.edits?.[c] || params.paths?.[c] || params.widths?.[c] ? '  •  edited' : ''}</option>
           ))}
         </select>
         <button type="button" onClick={() => step(1)} className={`${btn} min-w-[48px] px-0`} aria-label="Next letter">
@@ -547,10 +742,86 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
               </g>
             );
           })}
+          {widthInfo && (
+            <g aria-label="Node stroke width handles">
+              <line
+                x1={widthInfo.pMinus[0]}
+                y1={widthInfo.pMinus[1]}
+                x2={widthInfo.pPlus[0]}
+                y2={widthInfo.pPlus[1]}
+                stroke={WIDTH_ACCENT}
+                strokeWidth={2}
+                strokeDasharray="4 4"
+                vectorEffect="non-scaling-stroke"
+                pointerEvents="none"
+              />
+              {[widthInfo.pPlus, widthInfo.pMinus].map((pt, idx) => (
+                <g
+                  key={`wh-${idx}`}
+                  tabIndex={0}
+                  role="slider"
+                  aria-label={`Stroke thickness handle ${idx + 1}`}
+                  aria-valuemin={MIN_WIDTH_PCT}
+                  aria-valuemax={MAX_WIDTH_PCT}
+                  aria-valuenow={Math.round(widthInfo.w * 100)}
+                  onPointerDown={downWidth}
+                  onKeyDown={widthKey}
+                  style={{ touchAction: 'none', cursor: 'ew-resize', outline: 'none' }}
+                >
+                  <circle cx={pt[0]} cy={pt[1]} r={HIT * 0.75} fill="transparent" />
+                  <polygon
+                    points={`${pt[0]},${pt[1] + 13} ${pt[0] + 13},${pt[1]} ${pt[0]},${pt[1] - 13} ${pt[0] - 13},${pt[1]}`}
+                    fill={WIDTH_ACCENT}
+                    stroke={SVG_SURFACE}
+                    strokeWidth={2}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </g>
+              ))}
+            </g>
+          )}
         </g>
       </svg>
 
-      <div className="flex flex-wrap items-center gap-2" aria-label="Path tools">
+      <div className="flex flex-wrap items-center gap-2" aria-label="Curve and path tools">
+        <div className="inline-flex rounded-md border border-neutral-300 bg-surface overflow-hidden" role="group" aria-label="Handle mode">
+          <button
+            type="button"
+            onClick={() => setHandleMode('smooth')}
+            aria-pressed={handleMode === 'smooth'}
+            className={`t-press px-3 min-h-[48px] text-sm font-medium transition-colors ${
+              handleMode === 'smooth'
+                ? 'bg-neutral-900 text-neutral-50'
+                : 'bg-surface text-neutral-800 hover:bg-neutral-50'
+            }`}
+            title="Keep opposite curve handles aligned for smooth transitions (hold Alt to break)"
+          >
+            Smooth
+          </button>
+          <button
+            type="button"
+            onClick={() => setHandleMode('corner')}
+            aria-pressed={handleMode === 'corner'}
+            className={`t-press px-3 min-h-[48px] text-sm font-medium border-l border-neutral-300 transition-colors ${
+              handleMode === 'corner'
+                ? 'bg-neutral-900 text-neutral-50'
+                : 'bg-surface text-neutral-800 hover:bg-neutral-50'
+            }`}
+            title="Move curve handles independently to create sharp corners"
+          >
+            Corner
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={smoothLetter}
+          disabled={!hasCurves}
+          className={btn}
+          title="Auto-smooth all curve transitions on this letter"
+        >
+          <SmoothCurveIcon className="w-4 h-4 shrink-0" />
+          <span>Smooth curves</span>
+        </button>
         <button type="button" onClick={() => sel !== null && structural(OP_CUT, sel)} disabled={!canCut} className={btn} title="Split the line at the selected point">
           <ScissorsIcon className="w-4 h-4 shrink-0" />
           <span>Cut at point</span>
@@ -574,14 +845,50 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
           {joinFrom !== null
             ? 'Click another open end (dashed ring) to connect it.'
             : sel === null
-              ? 'Select a point to cut or join.'
+              ? 'Select a node to adjust thickness, cut, or join.'
               : canCut
-                ? 'Point on line selected — ready to cut.'
+                ? 'Node selected — adjust thickness or cut.'
                 : canJoin
-                  ? 'Open end selected — ready to join.'
+                  ? 'Open end selected — adjust thickness or join.'
                   : ''}
         </span>
       </div>
+
+      {selIsNode && (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-neutral-200 bg-surface-subtle px-3 py-2.5">
+          <label htmlFor="node-thickness-slider" className="text-xs font-medium text-neutral-700 shrink-0">
+            Thickness
+          </label>
+          <input
+            id="node-thickness-slider"
+            type="range"
+            min={MIN_WIDTH_PCT}
+            max={MAX_WIDTH_PCT}
+            step={5}
+            value={selWidthPct}
+            onChange={(e) => updateSelectedWidthLive(Number(e.target.value))}
+            onPointerUp={commitSliderWidth}
+            onKeyUp={commitSliderWidth}
+            onBlur={commitSliderWidth}
+            aria-label="Selected node stroke thickness"
+            className="flex-1 min-w-[120px] accent-teal-600 cursor-pointer"
+          />
+          <span className="text-xs font-medium text-neutral-800 tabular-nums w-11 text-right shrink-0">
+            {selWidthPct}%
+          </span>
+          {selWidthPct !== 100 && (
+            <button type="button" onClick={resetSelectedWidth} className={btn} title="Reset node thickness to 100%">
+              100%
+            </button>
+          )}
+          {selHasHandles && (
+            <button type="button" onClick={smoothSelectedNode} className={btn} title="Auto-smooth handles at the selected node">
+              <SmoothCurveIcon className="w-4 h-4 shrink-0" />
+              <span>Smooth node</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {pathNote && (
         <div
@@ -603,7 +910,7 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
           <RedoIcon className="w-4 h-4 shrink-0" />
           <span>Redo</span>
         </button>
-        <button type="button" onClick={resetLetter} disabled={!params.edits?.[ch] && !params.paths?.[ch]} className={btn}>
+        <button type="button" onClick={resetLetter} disabled={!hasLetterEdits} className={btn}>
           <ResetIcon className="w-4 h-4 shrink-0" />
           <span>Reset “{ch}”</span>
         </button>
