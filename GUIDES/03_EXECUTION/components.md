@@ -107,3 +107,29 @@ Every interactive element must design its **full** state set — never leave sta
 - **Elevation tokens** (`--elevation-1…5`): higher = closer, defined by a **layered, slightly tinted** shadow (not a single neutral drop-shadow) *and* surface contrast.
 - **Dark-mode elevation via surface lightness** (higher layers get lighter), not heavier shadows.
 - **Glass/blur** (`backdrop-filter`) only as a deliberate layer, sparingly, with a fallback. `z-index` is a documented system, not random `9999`.
+
+---
+
+## 8. Concentric Border Radius (Concentricity)
+Nested rounded elements (e.g., an image, button, input, or nested card inside a rounded parent container) must never reuse the exact same `border-radius` as their parent — doing so causes uneven, pinched corners. Keep inner and outer curves **concentric** (sharing the same center point):
+
+* **Formula:** `R_inner = R_outer - Padding` (subtract `Border` width as well if the parent has a visible border).
+* **Reverse Formula (from inner to outer):** `R_outer = R_inner + Padding`.
+* **Fallback when `Padding >= R_outer`:** Clamp cleanly to `0px` (or a small optical minimum such as `var(--radius-sm)`) — never allow negative radii.
+
+```css
+.card {
+  --card-radius: var(--radius-lg);   /* e.g. 16px */
+  --card-pad: var(--space-200);      /* e.g. 8px  */
+  --card-border: 1px;
+
+  padding: var(--card-pad);
+  border: var(--card-border) solid var(--color-neutral-200);
+  border-radius: var(--card-radius);
+}
+
+.card__inner {
+  /* Concentric inner radius: R_outer - Padding - Border */
+  border-radius: max(0px, calc(var(--card-radius) - var(--card-pad) - var(--card-border)));
+}
+```

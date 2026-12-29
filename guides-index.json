@@ -115,6 +115,8 @@
     "colors":              "GUIDES/03_EXECUTION/colors.md",
     "layout":              "GUIDES/03_EXECUTION/layouting.md",
     "icons":               "GUIDES/03_EXECUTION/components.md",
+    "border-radius":       "GUIDES/03_EXECUTION/components.md",
+    "concentric-radius":   "GUIDES/03_EXECUTION/components.md",
     "fonts":               "GUIDES/03_EXECUTION/typography.md",
     "spacing":             "GUIDES/03_EXECUTION/colors.md",
     "typography":          "GUIDES/03_EXECUTION/typography.md",

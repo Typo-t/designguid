@@ -64,6 +64,7 @@
 --radius-sm:           4px;
 --radius-md:           8px;
 --radius-lg:          16px;
+/* Konzentrisch (verschachtelte Container): R_inner = max(0px, R_outer - Padding - Border) */
 ```
 
 ## Typografie
@@ -131,6 +132,7 @@
 ## Kern-Regeln (nicht verhandelbar)
 
 - Kein Magic Number – immer Token verwenden
+- Konzentrische Radien (Concentricity): `R_inner = max(0px, R_outer - Padding - Border)`
 - Motion: nur `:root`-Tokens + `t-*`-Klassen, immer `@media (prefers-reduced-motion: reduce)`
 - Spacing: `gap` für Rhythmus, Margins nur als Ausnahme (einseitig, `margin-block-start`)
 - Section-Abstand ≈ 2× größter Innen-Abstand (Gestalt-Gruppierung ohne Trennlinien)
