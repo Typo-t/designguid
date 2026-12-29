@@ -11,8 +11,9 @@ import { Disclosure } from './components/Disclosure';
 import { SaveDialog } from './components/SaveDialog';
 import { LibraryView } from './components/LibraryView';
 import { KnowledgeMapView } from './components/KnowledgeMapView';
+import { LogoStudioView } from './components/LogoStudioView';
 import { PasswordGate } from './components/PasswordGate';
-import { AlertIcon, LibraryIcon, LockIcon, MindmapIcon, TypeStudioIcon } from './components/Icons';
+import { AlertIcon, LibraryIcon, LockIcon, LogoStudioIcon, MindmapIcon, TypeStudioIcon } from './components/Icons';
 import { ApiProvider, API_PROVIDERS, GlyphInfo, QAStatus, downloadFont } from './services/api';
 import { DEFAULT_MODELS } from './lib/llm';
 import { DEFAULT_PARAMS, FontParams, Preset } from './lib/engine/params';
@@ -26,12 +27,13 @@ const KEY_STORE = 'fontgen_api_key';
 const TYPE_STORE = 'fontgen_api_type';
 const MODEL_STORE = 'fontgen_api_model';
 
-type View = 'knowledge' | 'studio' | 'library';
+type View = 'knowledge' | 'studio' | 'logo' | 'library';
 
 function getViewFromHash(): View {
   if (typeof window === 'undefined') return 'knowledge';
   const hash = window.location.hash.replace(/^#/, '').toLowerCase();
   if (hash === 'studio') return 'studio';
+  if (hash === 'logo') return 'logo';
   if (hash === 'library') return 'library';
   return 'knowledge';
 }
@@ -345,6 +347,15 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
             </button>
             <button
               type="button"
+              onClick={() => switchView('logo')}
+              aria-current={view === 'logo' ? 'page' : undefined}
+              className={navTabClass('logo')}
+            >
+              <LogoStudioIcon className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">Logo Studio</span>
+            </button>
+            <button
+              type="button"
               onClick={() => switchView('library')}
               aria-current={view === 'library' ? 'page' : undefined}
               className={navTabClass('library')}
@@ -390,6 +401,15 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
             onOpenStudio={() => switchView('studio')}
             ai={apiKey ? { apiKey, provider: apiType, model: model || DEFAULT_MODELS[apiType] } : null}
             onConnect={() => setKeyDialog(true)}
+          />
+        </main>
+      )}
+
+      {view === 'logo' && (
+        <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6">
+          <LogoStudioView
+            brandName={familyName}
+            previewFontFamily={rendered ? 'FontGenPreview' : undefined}
           />
         </main>
       )}

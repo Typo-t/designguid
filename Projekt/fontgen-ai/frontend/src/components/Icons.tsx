@@ -355,3 +355,119 @@ export function LockIcon({ className = 'w-4 h-4' }: IconProps) {
     </svg>
   );
 }
+
+export function LogoStudioIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" />
+      <circle cx="12" cy="12" r="4.25" />
+      <path d="M12 3.5v4.25" />
+      <path d="M12 16.25v4.25" />
+    </svg>
+  );
+}
+
+export function PointerIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M5 3l14 8-6.5 1.8L10 19.5 5 3z" />
+    </svg>
+  );
+}
+
+export function CircleIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <circle cx="12" cy="12" r="8" />
+    </svg>
+  );
+}
+
+export function SquareIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <rect x="4" y="4" width="16" height="16" rx="4" />
+    </svg>
+  );
+}
+
+export function TriangleIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 4l8 15H4L12 4z" />
+    </svg>
+  );
+}
+
+export function PenLineIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M4 18l5.5-10 5 6L20 6" />
+      <circle cx="4" cy="18" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="9.5" cy="8" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="14.5" cy="14" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="20" cy="6" r="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function ImageIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="M21 16l-5-5-4 4-2.5-2.5L3 19" />
+    </svg>
+  );
+}
+
+export function TrashIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M3 6h18" />
+      <path d="M8 6V4a1.5 1.5 0 011.5-1.5h5A1.5 1.5 0 0116 4v2" />
+      <path d="M6 6l1 14a1.5 1.5 0 001.5 1.5h7A1.5 1.5 0 0017 20l1-14" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+    </svg>
+  );
+}
+
+export function SymmetryIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 3v18" strokeDasharray="2.5 2.5" />
+      <path d="M8 7L4 12l4 5V7z" />
+      <path d="M16 7l4 5-4 5V7z" />
+    </svg>
+  );
+}
+
+export function PlusIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
+export function SubtractIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
+export function GridIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M9 3v18" />
+      <path d="M15 3v18" />
+      <path d="M3 9h18" />
+      <path d="M3 15h18" />
+    </svg>
+  );
+}
