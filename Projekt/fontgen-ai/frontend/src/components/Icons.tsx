@@ -269,3 +269,80 @@ export function SmoothCurveIcon({ className = 'w-4 h-4' }: IconProps) {
     </svg>
   );
 }
+
+export function MindmapIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <circle cx="5" cy="12" r="2.5" />
+      <circle cx="19" cy="5.5" r="2" />
+      <circle cx="19" cy="12" r="2" />
+      <circle cx="19" cy="18.5" r="2" />
+      <path d="M7.5 12h9.5" />
+      <path d="M7.5 12c3.5 0 3.5-6.5 9.5-6.5" />
+      <path d="M7.5 12c3.5 0 3.5 6.5 9.5 6.5" />
+    </svg>
+  );
+}
+
+export function FolderIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M3 6.5A1.5 1.5 0 014.5 5h4.3a1.5 1.5 0 011.2.6l1.2 1.6a1.5 1.5 0 001.2.6h7.1A1.5 1.5 0 0121 9.3v8.2a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 17.5v-11z" />
+    </svg>
+  );
+}
+
+export function FileTextIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z" />
+      <path d="M14 3v5h5" />
+      <path d="M9 13h6" />
+      <path d="M9 17h4" />
+    </svg>
+  );
+}
+
+export function ZoomInIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M21 21l-4.35-4.35" />
+      <path d="M11 8v6" />
+      <path d="M8 11h6" />
+    </svg>
+  );
+}
+
+export function ZoomOutIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M21 21l-4.35-4.35" />
+      <path d="M8 11h6" />
+    </svg>
+  );
+}
+
+export function MaximizeIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M4 9V5a1 1 0 011-1h4" />
+      <path d="M20 9V5a1 1 0 00-1-1h-4" />
+      <path d="M4 15v4a1 1 0 001 1h4" />
+      <path d="M20 15v4a1 1 0 01-1 1h-4" />
+    </svg>
+  );
+}
+
+export function ListTreeIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M3 6h6" />
+      <path d="M12 12h9" />
+      <path d="M12 18h9" />
+      <path d="M6 6v12h3" />
+      <path d="M6 12h3" />
+    </svg>
+  );
+}

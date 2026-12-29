@@ -1428,6 +1428,14 @@ Maintain a clean repository history:
 * **HTTPS Redirect:** Configure the web server (Nginx, Apache, or hosting platform) to redirect all HTTP traffic to HTTPS.
 * **Security Headers:** Set security response headers (CSP, HSTS, X-Content-Type-Options) in the server configuration.
 
+---
+
+## 4. Automated GitHub Pages Knowledge Hub & FontGen Deploy
+Pushes to `main` trigger the automated GitHub Pages deployment pipeline defined in `.github/workflows/deploy.yml`:
+* **Prebuild Indexing (`prebuild`):** Automatically runs `build-library-index.mjs` (font library index) and `build-knowledge-index.mjs` (scans `GUIDES/`, `CHECKLISTS/`, `SKILLS/`, and `TEMPLATES/` to generate the interactive Knowledge Mindmap and Copy Repo Context bundle while excluding `Projekt/`).
+* **Frontend Build (`vite build`):** Compiles the Knowledge Hub and FontGen AI frontend into static production assets.
+* **Publish:** Deploys the built output directly to GitHub Pages.
+
 
 ================================================================================
 FILE: GUIDES/03_EXECUTION/technical/dsgvo_best_practices.md

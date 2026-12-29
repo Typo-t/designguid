@@ -10,7 +10,8 @@ import { GlyphEditor } from './components/GlyphEditor';
 import { Disclosure } from './components/Disclosure';
 import { SaveDialog } from './components/SaveDialog';
 import { LibraryView } from './components/LibraryView';
-import { AlertIcon, LibraryIcon, TypeStudioIcon } from './components/Icons';
+import { KnowledgeMapView } from './components/KnowledgeMapView';
+import { AlertIcon, LibraryIcon, MindmapIcon, TypeStudioIcon } from './components/Icons';
 import { ApiProvider, API_PROVIDERS, GlyphInfo, QAStatus, downloadFont } from './services/api';
 import { DEFAULT_PARAMS, FontParams, Preset } from './lib/engine/params';
 import { renderFont } from './lib/generate';
@@ -23,7 +24,15 @@ const KEY_STORE = 'fontgen_api_key';
 const TYPE_STORE = 'fontgen_api_type';
 const MODEL_STORE = 'fontgen_api_model';
 
-type View = 'studio' | 'library';
+type View = 'knowledge' | 'studio' | 'library';
+
+function getViewFromHash(): View {
+  if (typeof window === 'undefined') return 'knowledge';
+  const hash = window.location.hash.replace(/^#/, '').toLowerCase();
+  if (hash === 'studio') return 'studio';
+  if (hash === 'library') return 'library';
+  return 'knowledge';
+}
 
 interface RenderState {
   fontUrl: string;
@@ -56,8 +65,21 @@ function Step({ n, title, hint, children }: { n: number; title: string; hint?: s
 }
 
 export function App() {
-  const [view, setView] = useState<View>('studio');
+  const [view, setView] = useState<View>(getViewFromHash);
   const [saving, setSaving] = useState(false);
+
+  const switchView = (next: View) => {
+    setView(next);
+    if (typeof window !== 'undefined' && window.location.hash !== `#${next}`) {
+      window.history.replaceState(null, '', `#${next}`);
+    }
+  };
+
+  useEffect(() => {
+    const onHashChange = () => setView(getViewFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
   const [keyDialog, setKeyDialog] = useState(false);
   const [pendingText, setPendingText] = useState<string | null>(null);
 
@@ -226,7 +248,7 @@ export function App() {
     setParams(entry.params);
     setFamilyName(entry.name);
     setStyle('regular');
-    setView('studio');
+    switchView('studio');
   };
 
   const downloadFamily = async () => {
@@ -269,7 +291,12 @@ export function App() {
 
       <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-sm border-b border-neutral-200">
         <div className="max-w-[var(--content-max)] mx-auto px-[var(--gutter-inline)] py-2.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => switchView('knowledge')}
+            className="t-press flex items-center gap-3 min-h-[48px] rounded-md text-left pr-2 hover:opacity-90"
+            title="Return to Knowledge Map"
+          >
             <span
               className="w-9 h-9 rounded-md bg-neutral-900 text-neutral-50 flex items-center justify-center shadow-elevation-1 shrink-0"
               aria-hidden="true"
@@ -282,33 +309,42 @@ export function App() {
                 <path d="M4 19h4" />
               </svg>
             </span>
-            <div className="leading-none">
-              <h1 className="text-lg font-bold text-neutral-900 tracking-tight">FontGen Studio</h1>
-              <p className="text-xs text-neutral-500 mt-0.5 hidden sm:block">Parametric Type Foundry</p>
-            </div>
-          </div>
+            <span className="leading-none block">
+              <span className="block text-lg font-bold text-neutral-900 tracking-tight">Design Hub</span>
+              <span className="text-xs text-neutral-500 mt-0.5 hidden sm:block">Knowledge &amp; FontGen Studio</span>
+            </span>
+          </button>
 
           <nav
-            className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1"
+            className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1 overflow-x-auto max-w-full"
             aria-label="Primary"
           >
             <button
               type="button"
-              onClick={() => setView('studio')}
-              aria-current={view === 'studio' ? 'page' : undefined}
-              className={navTabClass('studio')}
+              onClick={() => switchView('knowledge')}
+              aria-current={view === 'knowledge' ? 'page' : undefined}
+              className={navTabClass('knowledge')}
             >
-              <TypeStudioIcon className="w-4 h-4" />
-              <span>Studio</span>
+              <MindmapIcon className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">Knowledge Map</span>
             </button>
             <button
               type="button"
-              onClick={() => setView('library')}
+              onClick={() => switchView('studio')}
+              aria-current={view === 'studio' ? 'page' : undefined}
+              className={navTabClass('studio')}
+            >
+              <TypeStudioIcon className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">FontGen Studio</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchView('library')}
               aria-current={view === 'library' ? 'page' : undefined}
               className={navTabClass('library')}
             >
-              <LibraryIcon className="w-4 h-4" />
-              <span>Library</span>
+              <LibraryIcon className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">Library</span>
             </button>
           </nav>
 
@@ -330,6 +366,12 @@ export function App() {
           </button>
         </div>
       </header>
+
+      {view === 'knowledge' && (
+        <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6">
+          <KnowledgeMapView onOpenStudio={() => switchView('studio')} />
+        </main>
+      )}
 
       {view === 'library' && (
         <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6">

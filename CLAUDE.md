@@ -94,6 +94,14 @@
 
 ---
 
+## Knowledge Hub & Auto-Sync (GitHub Pages)
+
+- **Automatic Discovery:** Any new `.md` file added under `GUIDES/`, `CHECKLISTS/`, `SKILLS/`, or `TEMPLATES/` is automatically discovered and included in the interactive GitHub Pages **Knowledge Mindmap** and the **Copy Repo Context** bundle (`Projekt/fontgen-ai/frontend/scripts/build-knowledge-index.mjs` runs automatically during `prebuild` and `.github/workflows/deploy.yml`).
+- **Authoring Best Practice:** Structure new guides and principles with a clear `# H1` title, a 1-sentence intro summary, and `## H2` sections—these automatically become the progressive-disclosure nodes in the Mindmap. After adding new guides, also update `guides-index.json` and run `./build-master-guide.sh`.
+- **Context Exclusion:** `Projekt/` (including FontGen AI) is strictly excluded from the Knowledge Context export.
+
+---
+
 ## Re-entering a project
 
 1. Read `MEMORY.md` (if exists) – compressed context from last session
