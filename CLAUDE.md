@@ -53,6 +53,7 @@
 | Task | Read first |
 |---|---|
 | Customer analysis, Funnel & Journey | `GUIDES/01_STRATEGY/customer.md` |
+| Brand Growth & Distinctive Brand Assets (Byron Sharp) | `GUIDES/01_STRATEGY/brand_growth_dba.md` |
 | Shareholder strategy | `GUIDES/01_STRATEGY/shareholder.md` |
 | Stakeholder strategy | `GUIDES/01_STRATEGY/stakeholder.md` |
 | Product & competitor analysis | `GUIDES/01_STRATEGY/product_service.md` |

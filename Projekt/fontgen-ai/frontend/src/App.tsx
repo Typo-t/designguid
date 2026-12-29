@@ -11,7 +11,8 @@ import { Disclosure } from './components/Disclosure';
 import { SaveDialog } from './components/SaveDialog';
 import { LibraryView } from './components/LibraryView';
 import { KnowledgeMapView } from './components/KnowledgeMapView';
-import { AlertIcon, LibraryIcon, MindmapIcon, TypeStudioIcon } from './components/Icons';
+import { PasswordGate } from './components/PasswordGate';
+import { AlertIcon, LibraryIcon, LockIcon, MindmapIcon, TypeStudioIcon } from './components/Icons';
 import { ApiProvider, API_PROVIDERS, GlyphInfo, QAStatus, downloadFont } from './services/api';
 import { DEFAULT_PARAMS, FontParams, Preset } from './lib/engine/params';
 import { renderFont } from './lib/generate';
@@ -65,6 +66,10 @@ function Step({ n, title, hint, children }: { n: number; title: string; hint?: s
 }
 
 export function App() {
+  return <PasswordGate>{(onLock) => <WorkspaceApp onLock={onLock} />}</PasswordGate>;
+}
+
+function WorkspaceApp({ onLock }: { onLock: () => void }) {
   const [view, setView] = useState<View>(getViewFromHash);
   const [saving, setSaving] = useState(false);
 
@@ -348,22 +353,33 @@ export function App() {
             </button>
           </nav>
 
-          <button
-            type="button"
-            onClick={apiKey ? forgetKey : () => setKeyDialog(true)}
-            className={`t-press inline-flex items-center gap-2 px-3.5 min-h-[48px] rounded-md border text-xs font-medium transition-colors ${
-              apiKey
-                ? 'border-neutral-200 bg-surface-subtle text-neutral-700 hover:border-neutral-300 hover:bg-neutral-100'
-                : 'border-neutral-300 bg-surface text-neutral-900 hover:border-neutral-400 hover:bg-neutral-50'
-            }`}
-            title={apiKey ? 'Remove the saved key from this browser' : 'Connect your own AI key'}
-          >
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${apiKey ? 'bg-emerald-600' : 'bg-amber-500'}`}
-              aria-hidden="true"
-            />
-            <span>{apiKey ? `${API_PROVIDERS[apiType].label} · Disconnect` : 'Connect AI'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={apiKey ? forgetKey : () => setKeyDialog(true)}
+              className={`t-press inline-flex items-center gap-2 px-3.5 min-h-[48px] rounded-md border text-xs font-medium transition-colors ${
+                apiKey
+                  ? 'border-neutral-200 bg-surface-subtle text-neutral-700 hover:border-neutral-300 hover:bg-neutral-100'
+                  : 'border-neutral-300 bg-surface text-neutral-900 hover:border-neutral-400 hover:bg-neutral-50'
+              }`}
+              title={apiKey ? 'Remove the saved key from this browser' : 'Connect your own AI key'}
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${apiKey ? 'bg-emerald-600' : 'bg-amber-500'}`}
+                aria-hidden="true"
+              />
+              <span>{apiKey ? `${API_PROVIDERS[apiType].label} · Disconnect` : 'Connect AI'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onLock}
+              title="Lock workspace"
+              aria-label="Lock workspace"
+              className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 hover:border-neutral-300 text-neutral-600 hover:text-neutral-900 transition-colors"
+            >
+              <LockIcon className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </header>
 

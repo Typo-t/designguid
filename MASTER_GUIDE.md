@@ -2,6 +2,73 @@
 This file contains the complete generic guidelines and code standards compiled from the repository guides. Use this file as a master prompt context for any AI coding assistant.
 
 ================================================================================
+FILE: GUIDES/01_STRATEGY/brand_growth_dba.md
+================================================================================
+
+# Strategy: Brand Growth & Distinctive Brand Assets (Byron Sharp)
+
+This guide translates Byron Sharp's *How Brands Grow* and Jenni Romaniuk's *Building Distinctive Brand Assets* (Ehrenberg-Bass Institute) into concrete marketing, brand-building, and web/social execution rules.
+
+---
+
+## 1. Core Marketing Laws (How Brands Actually Grow)
+
+* **Double Jeopardy Law:** Small brands suffer twice — they have fewer buyers *and* those buyers are slightly less loyal. Loyalty is mostly a function of market share, not magic retention tricks.
+* **Reach Light & Non-Buyers:** Sustainable growth comes primarily from reaching **light buyers and non-buyers** across the whole category — not by over-targeting the same small group of heavy fans.
+* **Distinctiveness Beats "Differentiation":** Most buyers do not compare nuanced USPs. They buy the brand that comes to mind easily (**Mental Availability**) and is effortless to recognize and purchase (**Physical Availability**).
+
+---
+
+## 2. Distinctive Brand Assets (DBAs)
+
+A **Distinctive Brand Asset (DBA)** is a non-brand-name sensory cue (color, shape, font, logo, visual style, sound, character) that immediately triggers the brand in the buyer's memory without even reading the name.
+
+### The 7 Core DBA Categories
+1. **Color / Color Combination:** A disciplined, ownable primary hue or palette pairing (`GUIDES/03_EXECUTION/colors.md`).
+2. **Logo & Brand Mark:** Reduced, geometric, unmistakable even at 16px favicon size (`GUIDES/03_EXECUTION/logo.md`).
+3. **Typography:** Characteristic display + body pairing protected across web, ads, and social (`GUIDES/03_EXECUTION/typography.md`).
+4. **Visual Style & Photography:** Consistent lighting, lens, framing, or illustration signature (`GUIDES/03_EXECUTION/ai_prompts.md`).
+5. **Shape & Layout Signature:** Repeating structural cues (e.g., squircles, editorial grid rhythm, recurring card framing).
+6. **Tagline & Tone of Voice:** Recognizable phrasing, attitude, and clear stance against industry antagonists (`GUIDES/03_EXECUTION/tone_of_voice.md`).
+7. **Character / Founder Face:** For personal brands and creator-led businesses, consistent human presence (`GUIDES/03_EXECUTION/social_media.md`).
+
+---
+
+## 3. The DBA Grid (Fame × Uniqueness)
+
+Evaluate every brand asset on two metrics — **Fame** (% of category buyers who link the asset to your brand) and **Uniqueness** (% of responses that link it *only* to your brand, not competitors):
+
+| Quadrant | Fame | Uniqueness | Strategic Action |
+|---|---|---|---|
+| **Use or Lose** | High | High | **Protect fiercely.** Deploy prominently on every website section, ad, and social post. Never redesign out of boredom. |
+| **Invest to Build** | Low | High | **High potential.** Repeat relentlessly paired with the brand name until Fame rises. |
+| **Avoid Alone** | High | Low | **Shared with competitors.** Never rely on this asset by itself; always pair with a stronger DBA + brand name. |
+| **Ignore or Replace** | Low | Low | **Do not invest.** Drop or replace with a genuinely ownable cue. |
+
+---
+
+## 4. Golden Rules for Marketing, Ads & Social Media
+
+* **Consistency Over Boredom:** Internal teams and designers get bored of their own DBAs 100× faster than customers even notice them. **Never change working colors, fonts, or logos just for "freshness".** Refresh campaigns, never the core DBAs.
+* **Co-Presentation Rule (Brand + DBA + CEP):** Every ad, landing page hero, and social media post should link three memory structures together:
+  1. **Brand Name** (visible early, not hidden at the end of a 30s video),
+  2. **1–2 Core DBAs** (color, typography, mark),
+  3. **Category Entry Point (CEP)** (the exact buying situation or trigger, e.g., "Need a relaunch before Q3").
+* **Don't Fragment Assets Across Channels:** Your Instagram carousel, LinkedIn post, ad creative, and website hero must look unmistakably like the same brand within 0.5 seconds.
+* **Build Fewer, Stronger Assets:** Pick **2–3 primary DBAs** (e.g., color + typography + mark) and execute them with 100% discipline rather than diluting budget across 10 weak gimmicks.
+
+---
+
+## 5. DBA Pre-Launch & Redesign Checklist
+
+- [ ] Can a visitor recognize the brand in **< 1 second** even if the logo text is covered?
+- [ ] Are the 2–3 core DBAs consistently applied across **Website, Social Media, Ads, and Email**?
+- [ ] Does the hero / post connect the **Brand + DBA** directly to a concrete **Category Entry Point (CEP)**?
+- [ ] During a redesign: were existing high-Fame DBAs **preserved** instead of discarded?
+- [ ] Is the marketing reach broad enough to capture **light buyers and non-buyers** (not just existing followers)?
+
+
+================================================================================
 FILE: GUIDES/01_STRATEGY/customer.md
 ================================================================================
 
@@ -124,7 +191,7 @@ Ensure the brand is easily recalled by the consumer in a purchasing situation:
   - *Symptom/Trigger:* "Leaking pipe under the sink" (CEP) $\rightarrow$ The plumber's site must show emergency support immediately.
   - *Symptom/Trigger:* "Need video for an Instagram launch next week" (CEP) $\rightarrow$ The video agency's site must show fast turnaround capabilities and direct contact paths.
   - Structure the website's copy and headlines to directly match these situational triggers (CEPs) instead of using abstract corporate jargon.
-- **Distinctive Brand Assets (DBAs):** Consistently use and protect sensory anchors (logos, specific colors, characteristic fonts) across the entire user experience. Never let arbitrary design changes dilute these assets.
+- **Distinctive Brand Assets (DBAs):** Consistently use and protect sensory anchors (logos, specific colors, characteristic fonts) across the entire user experience. Never let arbitrary design changes dilute these assets. *(Full framework, Fame × Uniqueness Grid & Marketing Rules → `GUIDES/01_STRATEGY/brand_growth_dba.md`.)*
 
 ### Physische Verfügbarkeit (Physical Availability)
 Ensure the brand is as easy to find and buy as possible on the web:
@@ -353,6 +420,26 @@ They are **heuristics, not natural laws**: use them to decide and to justify, no
 | **Goal-gradient** | Effort rises as the goal comes closer. Show **progress** (numbered steps, progress bar), and start it partly filled. Keep multi-step flows to the steps that are really needed. |
 | **Peak-end rule** | People judge an experience by its most intense moment and its end. Design both on purpose: the moment the result appears, and a clear closing state with the next step. After an error, end on a recovery path, not a dead end. |
 | **Aesthetic-usability** | Polished interfaces are perceived as easier to use and are forgiven more. Polish **after** function: beauty never covers a broken flow or hides an error. |
+
+---
+
+## E. Friction Reduction & Interaction Cost (NN/g, Baymard, Fogg, Dooley)
+
+Grounded in **Nielsen Norman Group** (*Interaction Cost*), **BJ Fogg** (*Fogg Behavior Model: `B = MAP`*), **Baymard Institute** (empirical form/checkout benchmarks), and **Roger Dooley** (*Friction*):
+
+* **Core Equation (`B = MAP`):** Behavior happens when Motivation, Ability, and a Prompt align. Rather than trying to artificially inflate Motivation with hype, **maximize Ability by systematically removing friction**.
+* **Interaction Cost (NN/g):** Every extra click, tap, field, page reload, or mental question mark adds to the cumulative cost. Cut every step that does not directly serve the user's goal.
+
+### Eliminate the 4 Types of Bad Friction
+| Friction Type | Concrete Testable Rule |
+|---|---|
+| **Cognitive Friction** | Clear visual hierarchy, familiar conventions, recognition over recall, zero "Happy Talk" or unexplained jargon (`layouting.md` §7, `tone_of_voice.md` §5). |
+| **Interaction Friction** | **Baymard 6–8 Field Baseline** for checkouts and **3–4 fields** for lead forms; never force account creation upfront (*Guest-first*, offer account save *after* completion); use **Smart Defaults**, HTML `autocomplete`, auto-detection (postal code → city, billing = shipping), and `48×48px` touch targets. |
+| **Technical Friction** | Instant feedback (`< 100ms` direct manipulation, `< 400ms` actions), `LCP < 2.5s`, zero layout shift (CLS), inline validation (`:user-invalid`) that tells the user *how* to fix errors without clearing entered data (`technical/forms.md`). |
+| **Emotional / Trust Friction** | Place **risk-reducers** right next to primary CTAs (transparent pricing, "Free & non-binding", "Reply within 24h", GDPR/privacy clarity, no surprise costs at the final step). |
+
+### Strategic Exception: "Good Friction" (Intentional)
+Not all friction is bad. Deliberately add a brief pause **only** for **irreversible or high-stakes actions** (deleting an account/data, publishing permanently, transferring funds) via an explicit confirmation prompt — for all reversible actions, prefer **instant execution + Undo** instead of `"Are you sure?"` modals.
 
 ---
 

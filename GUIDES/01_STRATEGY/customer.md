@@ -117,7 +117,7 @@ Ensure the brand is easily recalled by the consumer in a purchasing situation:
   - *Symptom/Trigger:* "Leaking pipe under the sink" (CEP) $\rightarrow$ The plumber's site must show emergency support immediately.
   - *Symptom/Trigger:* "Need video for an Instagram launch next week" (CEP) $\rightarrow$ The video agency's site must show fast turnaround capabilities and direct contact paths.
   - Structure the website's copy and headlines to directly match these situational triggers (CEPs) instead of using abstract corporate jargon.
-- **Distinctive Brand Assets (DBAs):** Consistently use and protect sensory anchors (logos, specific colors, characteristic fonts) across the entire user experience. Never let arbitrary design changes dilute these assets.
+- **Distinctive Brand Assets (DBAs):** Consistently use and protect sensory anchors (logos, specific colors, characteristic fonts) across the entire user experience. Never let arbitrary design changes dilute these assets. *(Full framework, Fame × Uniqueness Grid & Marketing Rules → `GUIDES/01_STRATEGY/brand_growth_dba.md`.)*
 
 ### Physische Verfügbarkeit (Physical Availability)
 Ensure the brand is as easy to find and buy as possible on the web:

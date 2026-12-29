@@ -61,6 +61,26 @@ They are **heuristics, not natural laws**: use them to decide and to justify, no
 
 ---
 
+## E. Friction Reduction & Interaction Cost (NN/g, Baymard, Fogg, Dooley)
+
+Grounded in **Nielsen Norman Group** (*Interaction Cost*), **BJ Fogg** (*Fogg Behavior Model: `B = MAP`*), **Baymard Institute** (empirical form/checkout benchmarks), and **Roger Dooley** (*Friction*):
+
+* **Core Equation (`B = MAP`):** Behavior happens when Motivation, Ability, and a Prompt align. Rather than trying to artificially inflate Motivation with hype, **maximize Ability by systematically removing friction**.
+* **Interaction Cost (NN/g):** Every extra click, tap, field, page reload, or mental question mark adds to the cumulative cost. Cut every step that does not directly serve the user's goal.
+
+### Eliminate the 4 Types of Bad Friction
+| Friction Type | Concrete Testable Rule |
+|---|---|
+| **Cognitive Friction** | Clear visual hierarchy, familiar conventions, recognition over recall, zero "Happy Talk" or unexplained jargon (`layouting.md` §7, `tone_of_voice.md` §5). |
+| **Interaction Friction** | **Baymard 6–8 Field Baseline** for checkouts and **3–4 fields** for lead forms; never force account creation upfront (*Guest-first*, offer account save *after* completion); use **Smart Defaults**, HTML `autocomplete`, auto-detection (postal code → city, billing = shipping), and `48×48px` touch targets. |
+| **Technical Friction** | Instant feedback (`< 100ms` direct manipulation, `< 400ms` actions), `LCP < 2.5s`, zero layout shift (CLS), inline validation (`:user-invalid`) that tells the user *how* to fix errors without clearing entered data (`technical/forms.md`). |
+| **Emotional / Trust Friction** | Place **risk-reducers** right next to primary CTAs (transparent pricing, "Free & non-binding", "Reply within 24h", GDPR/privacy clarity, no surprise costs at the final step). |
+
+### Strategic Exception: "Good Friction" (Intentional)
+Not all friction is bad. Deliberately add a brief pause **only** for **irreversible or high-stakes actions** (deleting an account/data, publishing permanently, transferring funds) via an explicit confirmation prompt — for all reversible actions, prefer **instant execution + Undo** instead of `"Are you sure?"` modals.
+
+---
+
 ## Decision Order (when laws conflict)
 
 1. **Function and clarity first** (Krug, Occam, Recognition): the user must understand what to do.

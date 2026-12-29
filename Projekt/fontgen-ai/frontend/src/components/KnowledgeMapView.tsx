@@ -669,6 +669,18 @@ export function KnowledgeMapView({ onOpenStudio }: KnowledgeMapViewProps) {
     copyItemTimer.current = window.setTimeout(() => setCopiedKey(null), 2200);
   };
 
+  const handleCopyAll = () => {
+    void handleCopyFullContext();
+  };
+
+  const handleCopyCategory = (cat: KnowledgeCategory) => {
+    void handleCopyText(`cat:${cat.id}`, buildCategoryContext(cat));
+  };
+
+  const handleCopyDoc = (doc: KnowledgeDoc) => {
+    void handleCopyText(`doc:${doc.id}`, doc.content);
+  };
+
   const handleCanvasPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const target = e.target as HTMLElement | null;
@@ -1050,119 +1062,193 @@ export function KnowledgeMapView({ onOpenStudio }: KnowledgeMapViewProps) {
               </svg>
 
               {/* Column 0: Root Node */}
-              <button
-                type="button"
+              <div
                 data-node="true"
-                onClick={() => fitToViewport(layout)}
                 style={{
                   left: layout.rootX,
                   top: layout.rootY,
                   width: ROOT_W,
                   height: ROOT_H,
                 }}
-                className="t-press absolute rounded-lg bg-neutral-900 text-neutral-50 border border-neutral-800 shadow-elevation-2 p-4 text-left flex flex-col justify-between hover:bg-neutral-800"
-                title="Click to center and fit mindmap"
+                className="absolute rounded-lg bg-neutral-900 text-neutral-50 border border-neutral-800 shadow-elevation-2 overflow-hidden flex items-stretch"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-mono uppercase tracking-wider text-neutral-400">
-                    Repository Root
-                  </span>
-                  <MindmapIcon className="w-4 h-4 text-neutral-300 shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => fitToViewport(layout)}
+                  className="t-press flex-1 min-w-0 p-4 pr-2 text-left flex flex-col justify-between hover:bg-neutral-800 transition-colors"
+                  title="Click to center and fit mindmap"
+                >
+                  <div className="flex items-center gap-2">
+                    <MindmapIcon className="w-4 h-4 text-neutral-300 shrink-0" />
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-neutral-400 truncate">
+                      Repository Root
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block text-base font-bold leading-snug tracking-tight truncate">
+                      Design &amp; Web Framework
+                    </span>
+                    <span className="block text-xs text-neutral-300 mt-1 truncate">
+                      {stats.categories} folders · {stats.documents} guides
+                    </span>
+                  </div>
+                </button>
+                <div className="shrink-0 flex items-start p-2.5 pl-0">
+                  <button
+                    type="button"
+                    disabled={copyFullState === 'loading'}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCopyAll();
+                    }}
+                    title="Copy full repo context"
+                    aria-label="Copy full repo context"
+                    className="t-press w-9 h-9 rounded-md border border-neutral-700 bg-neutral-800/80 hover:bg-neutral-700 text-neutral-200 hover:text-white disabled:opacity-60 flex items-center justify-center transition-colors"
+                  >
+                    {copyFullState === 'copied' ? (
+                      <CheckIcon className="w-4 h-4 text-emerald-400 t-success-check" />
+                    ) : copyFullState === 'loading' ? (
+                      <span className="spinner !w-3.5 !h-3.5 !border-white/30 !border-t-white" aria-hidden="true" />
+                    ) : (
+                      <CopyIcon className="w-4 h-4" />
+                    )}
+                  </button>
                 </div>
-                <div>
-                  <span className="block text-base font-bold leading-snug tracking-tight">
-                    Design &amp; Web Framework
-                  </span>
-                  <span className="block text-xs text-neutral-300 mt-1">
-                    {stats.categories} folders · {stats.documents} guides
-                  </span>
-                </div>
-              </button>
+              </div>
 
               {/* Column 1: Category Nodes + Column 2: Document Nodes */}
               {layout.categories.map((catNode) => {
                 const { category, expanded, docs } = catNode;
                 const accent = ACCENT_THEMES[category.accent] ?? ACCENT_THEMES.stone;
+                const isCatCopied = copiedKey === `cat:${category.id}`;
 
                 return (
                   <Fragment key={category.id}>
-                    <button
-                      type="button"
+                    <div
                       data-node="true"
-                      onClick={() => toggleCategory(category.id)}
-                      aria-expanded={expanded}
                       style={{
                         left: catNode.x,
                         top: catNode.y,
                         width: CAT_W,
                         height: CAT_H,
                       }}
-                      className={`t-press t-hover-lift absolute rounded-md bg-surface border text-left overflow-hidden flex flex-col justify-between p-3.5 pl-4 shadow-elevation-1 ${
+                      className={`t-hover-lift absolute rounded-md bg-surface border overflow-hidden flex items-stretch shadow-elevation-1 ${
                         expanded ? 'border-neutral-900 ring-1 ring-neutral-900/10' : 'border-neutral-200 hover:border-neutral-400'
                       }`}
                     >
                       <span className={`absolute inset-y-0 left-0 w-1.5 ${accent.bar}`} aria-hidden="true" />
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-neutral-500 truncate">
-                          <FolderIcon className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">{category.dir}</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1 shrink-0">
-                          <span
-                            className={`px-2 py-0.5 rounded-pill border text-[11px] font-medium ${accent.badge}`}
-                          >
-                            {category.docs.length}
+                      <button
+                        type="button"
+                        onClick={() => toggleCategory(category.id)}
+                        aria-expanded={expanded}
+                        className="t-press flex-1 min-w-0 h-full text-left flex flex-col justify-between p-3.5 pl-4 pr-2 hover:bg-neutral-50/70 transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-neutral-500 truncate">
+                            <FolderIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{category.dir}</span>
                           </span>
-                          <ChevronRightIcon
-                            className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${
-                              expanded ? 'rotate-90 text-neutral-900' : ''
-                            }`}
-                          />
-                        </span>
+                          <span className="inline-flex items-center gap-1 shrink-0">
+                            <span
+                              className={`px-2 py-0.5 rounded-pill border text-[11px] font-medium ${accent.badge}`}
+                            >
+                              {category.docs.length}
+                            </span>
+                            <ChevronRightIcon
+                              className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${
+                                expanded ? 'rotate-90 text-neutral-900' : ''
+                              }`}
+                            />
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <span className="block text-sm font-bold text-neutral-900 leading-tight truncate">
+                            {category.label}
+                          </span>
+                          <span className="block text-xs text-neutral-600 truncate mt-0.5">
+                            {category.description}
+                          </span>
+                        </div>
+                      </button>
+                      <div className="shrink-0 flex items-center pr-2.5">
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleCopyCategory(category);
+                          }}
+                          title={`Copy ${category.label}`}
+                          aria-label={`Copy ${category.label}`}
+                          className="t-press w-9 h-9 rounded-md border border-neutral-200 bg-surface-subtle hover:bg-neutral-100 hover:border-neutral-300 text-neutral-600 hover:text-neutral-900 flex items-center justify-center transition-colors"
+                        >
+                          {isCatCopied ? (
+                            <CheckIcon className="w-4 h-4 text-emerald-700 t-success-check" />
+                          ) : (
+                            <CopyIcon className="w-4 h-4" />
+                          )}
+                        </button>
                       </div>
-                      <div className="min-w-0">
-                        <span className="block text-sm font-bold text-neutral-900 leading-tight truncate">
-                          {category.label}
-                        </span>
-                        <span className="block text-xs text-neutral-600 truncate mt-0.5">
-                          {category.description}
-                        </span>
-                      </div>
-                    </button>
+                    </div>
 
                     {docs.map(({ doc, x, y }) => {
                       const isActive = selected?.doc.id === doc.id;
+                      const isDocCopied = copiedKey === `doc:${doc.id}`;
                       return (
-                        <button
+                        <div
                           key={doc.id}
-                          type="button"
                           data-node="true"
-                          onClick={() => setSelected({ category, doc })}
                           style={{
                             left: x,
                             top: y,
                             width: DOC_W,
                             height: DOC_H,
                           }}
-                          className={`t-press t-hover-lift absolute rounded-md bg-surface border text-left px-3.5 py-2.5 flex flex-col justify-between shadow-elevation-1 ${
+                          className={`t-hover-lift absolute rounded-md bg-surface border overflow-hidden flex items-stretch shadow-elevation-1 ${
                             isActive
                               ? 'border-primary-600 ring-2 ring-primary-600/20'
                               : 'border-neutral-200 hover:border-neutral-400'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-neutral-500 truncate">
-                              <span className={`w-2 h-2 rounded-full shrink-0 ${accent.dot}`} aria-hidden="true" />
-                              <span className="truncate">{doc.filename}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelected({ category, doc })}
+                            className="t-press flex-1 min-w-0 h-full text-left px-3.5 py-2.5 pr-2 flex flex-col justify-between hover:bg-neutral-50/70 transition-colors"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-neutral-500 truncate">
+                                <span className={`w-2 h-2 rounded-full shrink-0 ${accent.dot}`} aria-hidden="true" />
+                                <span className="truncate">{doc.filename}</span>
+                              </span>
+                              <span className="text-[11px] text-neutral-500 shrink-0 font-medium">
+                                {doc.sections.length} {doc.sections.length === 1 ? 'sec' : 'secs'}
+                              </span>
+                            </div>
+                            <span className="block text-sm font-bold text-neutral-900 leading-snug truncate">
+                              {doc.title}
                             </span>
-                            <span className="text-[11px] text-neutral-500 shrink-0 font-medium">
-                              {doc.sections.length} {doc.sections.length === 1 ? 'sec' : 'secs'}
-                            </span>
+                          </button>
+                          <div className="shrink-0 flex items-center pr-2">
+                            <button
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleCopyDoc(doc);
+                              }}
+                              title={`Copy ${doc.title}`}
+                              aria-label={`Copy ${doc.title}`}
+                              className="t-press w-9 h-9 rounded-md border border-neutral-200 bg-surface-subtle hover:bg-neutral-100 hover:border-neutral-300 text-neutral-600 hover:text-neutral-900 flex items-center justify-center transition-colors"
+                            >
+                              {isDocCopied ? (
+                                <CheckIcon className="w-4 h-4 text-emerald-700 t-success-check" />
+                              ) : (
+                                <CopyIcon className="w-4 h-4" />
+                              )}
+                            </button>
                           </div>
-                          <span className="block text-sm font-bold text-neutral-900 leading-snug truncate">
-                            {doc.title}
-                          </span>
-                        </button>
+                        </div>
                       );
                     })}
                   </Fragment>
@@ -1223,32 +1309,57 @@ export function KnowledgeMapView({ onOpenStudio }: KnowledgeMapViewProps) {
                     defaultOpen={isDefaultOpen}
                   >
                     <div className="space-y-2 pt-1">
-                      {category.docs.map((doc) => (
-                        <button
-                          key={doc.id}
-                          type="button"
-                          onClick={() => setSelected({ category, doc })}
-                          className="t-press t-hover-lift w-full min-h-[48px] text-left rounded-md border border-neutral-200 bg-surface hover:border-neutral-400 p-3 flex items-start justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <FileTextIcon className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-                              <span className="text-sm font-bold text-neutral-900 truncate">{doc.title}</span>
-                            </div>
-                            <span className="block text-xs font-mono text-neutral-500 mt-0.5 truncate">
-                              {doc.filename}
-                            </span>
-                            {doc.summary && (
-                              <span className="block text-xs text-neutral-600 mt-1 line-clamp-2">
-                                {doc.summary}
+                      {category.docs.map((doc) => {
+                        const isDocCopied = copiedKey === `doc:${doc.id}`;
+                        return (
+                          <div
+                            key={doc.id}
+                            className="t-hover-lift w-full rounded-md border border-neutral-200 bg-surface hover:border-neutral-400 flex items-stretch overflow-hidden"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setSelected({ category, doc })}
+                              className="t-press flex-1 min-w-0 min-h-[48px] text-left p-3 pr-2 flex items-start justify-between gap-3 hover:bg-neutral-50/70 transition-colors"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <FileTextIcon className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                                  <span className="text-sm font-bold text-neutral-900 truncate">{doc.title}</span>
+                                </div>
+                                <span className="block text-xs font-mono text-neutral-500 mt-0.5 truncate">
+                                  {doc.filename}
+                                </span>
+                                {doc.summary && (
+                                  <span className="block text-xs text-neutral-600 mt-1 line-clamp-2">
+                                    {doc.summary}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="shrink-0 px-2 py-0.5 rounded-pill bg-neutral-100 border border-neutral-200 text-[11px] font-medium text-neutral-600">
+                                {doc.sections.length} {doc.sections.length === 1 ? 'sec' : 'secs'}
                               </span>
-                            )}
+                            </button>
+                            <div className="shrink-0 flex items-center pr-2.5 pl-1">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleCopyDoc(doc);
+                                }}
+                                title={`Copy ${doc.title}`}
+                                aria-label={`Copy ${doc.title}`}
+                                className="t-press w-10 h-10 rounded-md border border-neutral-200 bg-surface-subtle hover:bg-neutral-100 hover:border-neutral-300 text-neutral-600 hover:text-neutral-900 flex items-center justify-center transition-colors"
+                              >
+                                {isDocCopied ? (
+                                  <CheckIcon className="w-4 h-4 text-emerald-700 t-success-check" />
+                                ) : (
+                                  <CopyIcon className="w-4 h-4" />
+                                )}
+                              </button>
+                            </div>
                           </div>
-                          <span className="shrink-0 px-2 py-0.5 rounded-pill bg-neutral-100 border border-neutral-200 text-[11px] font-medium text-neutral-600">
-                            {doc.sections.length} {doc.sections.length === 1 ? 'sec' : 'secs'}
-                          </span>
-                        </button>
-                      ))}
+                        );
+                      })}
                     </div>
                   </Disclosure>
                 </div>
