@@ -353,7 +353,31 @@ Every visual decision must be justified by its functional purpose:
 To create a unified Design Concept:
 1. **Consolidate Inputs:** Read the brand strategy profiles. If the customer prioritizes "trust" and the product differentiation is "handcrafted quality", the design concept must project stability and precision.
 2. **Translate to Mood & Style:** Match the consolidated inputs to a defined visual category (e.g., Monochrome Restraint, Warm Editorial, High-Contrast Brutalist, or Dark Premium).
-3. **Establish Constraints:** Define the technical and physical limitations (accessibility targets, performance budgets, device responsiveness) before styling.
+3. **Set the Density:** Decide how much empty space the page gets (Airy, Standard or Dense, see §3) and record it in the concept.
+4. **Establish Constraints:** Define the technical and physical limitations (accessibility targets, performance budgets, device responsiveness) before styling.
+
+---
+
+## 3. Density: how much empty space (the Japanese *Ma*: space is a decision, not a leftover)
+
+Pick **one density level per page** (or per zone, e.g. airy hero, dense product list) from the brief. Density only selects existing tokens from `GUIDES/KERN/design-tokens-mini.md`; it never adds new values.
+
+| | **Airy** (calm) | **Standard** | **Dense** |
+|---|---|---|---|
+| Section spacing | `--space-section-lg` | `--space-section` | `--space-section-sm` |
+| Inner gap (largest, within a group) | `--space-600` (48px) | `--space-500` (32px) | `--space-300` (16px) |
+| Content per view | 1 message, 1 primary CTA per section, 3 items per group | 3-4 items per group | 6+ items, lists, tables, filters |
+| Body text | `--text-md`/`--text-lg`, `--measure` 65ch | `--text-md` | `--text-sm` minimum for reading text, `--text-xs` only for labels |
+| Motion pace | scroll-reveal allowed, stagger in 80ms steps (max 3, see `motion_interaction.md`) | same, one reveal per section | no reveal on repeated content (rows, cards), only `--dur-fast` feedback |
+| Fits | brand, premium, portfolio, editorial, hero sections | corporate sites, shop start pages, most landing pages | tools, dashboards, docs, catalogues, comparison tables |
+
+**Choose by:** the visitor's task (feel and browse → airy; scan and compare → dense), the content volume, the device (one-handed mobile use pushes towards airy), and the mood from step 2.
+
+**Always true, whatever the density**
+- Section spacing stays **≈ 2×** the largest inner gap (the values above already satisfy it, e.g. dense: 16px inner against at least 40px section spacing).
+- Touch targets ≥ 48×48px, contrast ≥ 4.5:1, text column ≤ `--measure`.
+- Dense is not cramped: group with space and containers (Proximity, Common region in `ux_laws.md`), do not shrink the touch targets.
+- Airy is not empty: every section still has one clear job and a visible next step.
 
 
 ================================================================================
@@ -364,7 +388,7 @@ FILE: GUIDES/02_CONCEPT/ux_laws.md
 
 Concept-phase guide. It turns well-known UX laws into **testable rules** that are written into the Design Concept before any code.
 They are **heuristics, not natural laws**: use them to decide and to justify, not to win arguments. When two laws conflict, apply the
-**Decision Order** at the bottom. Related: `layouting.md` §3 and §7 (hierarchy, Krug), `motion_interaction.md` (timing), `technical/forms.md`.
+**Decision Order** at the bottom. Related: `design_concept.md` §3 (density), `layouting.md` §3 and §7 (hierarchy, Krug), `motion_interaction.md` (timing), `technical/forms.md`.
 
 **How to use**
 1. From the brief and `customer.md`, pick the **3-5 laws that matter most** (table below). Do not apply all of them to everything.
@@ -406,7 +430,7 @@ They are **heuristics, not natural laws**: use them to decide and to justify, no
 
 | Law | Rule (testable) |
 |---|---|
-| **Fitts** | Target time depends on size and distance. Touch targets **≥ 44 × 44 CSS px** (never below 24 px, WCAG 2.5.8), generous spacing between targets, primary actions in thumb reach on mobile (bottom third, or a fixed bottom bar). |
+| **Fitts** | Target time depends on size and distance. Touch targets **≥ 48 × 48 CSS px** (framework rule in `design-tokens-mini.md`; WCAG minimum 44, never below 24), generous spacing between targets, primary actions in thumb reach on mobile (bottom third, or a fixed bottom bar). |
 | **Jakob** | Users expect your site to work like the others they know. Use standard patterns: logo links home, cart/search/menu where expected, Esc closes dialogs, Ctrl/Cmd+Z undoes, standard form controls. Innovate only where the product itself is the point. |
 | **Recognition over recall** | Show options instead of asking people to remember them: visible labels (not icon-only), presets and examples, breadcrumbs, visible state, recent items. |
 | **Feedback loops** | Every action gets a **visible answer** (state change, confirmation, error with the next step). Let people undo instead of asking "Are you sure?". Show the effect of a change where the change is made. |
@@ -460,7 +484,7 @@ The font studio is the reference implementation of these rules:
 - **Doherty, Feedback loops:** the font rebuilds locally about 80 ms after each change; the AI chat shows a "thinking" state, lists what it changed and offers Undo.
 - **Jakob:** Ctrl/Cmd+Z undoes in the editor, Shift constrains to 45°, double-click aligns a point.
 - **Tesler:** the provider is detected from the pasted API key; the alias is remembered; the engine absorbs the typographic complexity (the AI only chooses parameters).
-- **Fitts:** 44 px minimum targets, bottom action bar on phones.
+- **Fitts:** 44 px targets (WCAG level; the framework rule is 48 px, so the studio sits slightly below it) and a bottom action bar on phones.
 - **Recognition over recall:** visual preset cards instead of parameter names, examples in the empty chat.
 - **Postel:** keys are trimmed, the alias and name accept free text within sane limits.
 

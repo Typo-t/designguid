@@ -2,7 +2,7 @@
 
 Concept-phase guide. It turns well-known UX laws into **testable rules** that are written into the Design Concept before any code.
 They are **heuristics, not natural laws**: use them to decide and to justify, not to win arguments. When two laws conflict, apply the
-**Decision Order** at the bottom. Related: `layouting.md` §3 and §7 (hierarchy, Krug), `motion_interaction.md` (timing), `technical/forms.md`.
+**Decision Order** at the bottom. Related: `design_concept.md` §3 (density), `layouting.md` §3 and §7 (hierarchy, Krug), `motion_interaction.md` (timing), `technical/forms.md`.
 
 **How to use**
 1. From the brief and `customer.md`, pick the **3-5 laws that matter most** (table below). Do not apply all of them to everything.
@@ -44,7 +44,7 @@ They are **heuristics, not natural laws**: use them to decide and to justify, no
 
 | Law | Rule (testable) |
 |---|---|
-| **Fitts** | Target time depends on size and distance. Touch targets **≥ 44 × 44 CSS px** (never below 24 px, WCAG 2.5.8), generous spacing between targets, primary actions in thumb reach on mobile (bottom third, or a fixed bottom bar). |
+| **Fitts** | Target time depends on size and distance. Touch targets **≥ 48 × 48 CSS px** (framework rule in `design-tokens-mini.md`; WCAG minimum 44, never below 24), generous spacing between targets, primary actions in thumb reach on mobile (bottom third, or a fixed bottom bar). |
 | **Jakob** | Users expect your site to work like the others they know. Use standard patterns: logo links home, cart/search/menu where expected, Esc closes dialogs, Ctrl/Cmd+Z undoes, standard form controls. Innovate only where the product itself is the point. |
 | **Recognition over recall** | Show options instead of asking people to remember them: visible labels (not icon-only), presets and examples, breadcrumbs, visible state, recent items. |
 | **Feedback loops** | Every action gets a **visible answer** (state change, confirmation, error with the next step). Let people undo instead of asking "Are you sure?". Show the effect of a change where the change is made. |
@@ -98,6 +98,6 @@ The font studio is the reference implementation of these rules:
 - **Doherty, Feedback loops:** the font rebuilds locally about 80 ms after each change; the AI chat shows a "thinking" state, lists what it changed and offers Undo.
 - **Jakob:** Ctrl/Cmd+Z undoes in the editor, Shift constrains to 45°, double-click aligns a point.
 - **Tesler:** the provider is detected from the pasted API key; the alias is remembered; the engine absorbs the typographic complexity (the AI only chooses parameters).
-- **Fitts:** 44 px minimum targets, bottom action bar on phones.
+- **Fitts:** 44 px targets (WCAG level; the framework rule is 48 px, so the studio sits slightly below it) and a bottom action bar on phones.
 - **Recognition over recall:** visual preset cards instead of parameter names, examples in the empty chat.
 - **Postel:** keys are trimmed, the alias and name accept free text within sane limits.

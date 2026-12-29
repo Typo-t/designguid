@@ -25,7 +25,7 @@ Nur die Gesetze pruefen, die im Design Concept als "UX priorities" stehen. Der R
 
 ## Interaktion
 
-- [ ] **Fitts:** Touch-Ziele ≥ 44 × 44 px, Haupt-Aktion mobil in Daumenreichweite
+- [ ] **Fitts:** Touch-Ziele ≥ 48 × 48 px, Haupt-Aktion mobil in Daumenreichweite
 - [ ] **Jakob:** Standard-Muster (Logo → Startseite, Esc schliesst Dialog, Ctrl/Cmd+Z, Standard-Formularelemente)
 - [ ] **Recognition:** Labels sichtbar (nicht nur Icons), Presets/Beispiele statt Freitext-Zwang
 - [ ] **Feedback:** jede Aktion hat sichtbare Antwort; Fehler nennen den naechsten Schritt; Undo statt "Sind Sie sicher?"
