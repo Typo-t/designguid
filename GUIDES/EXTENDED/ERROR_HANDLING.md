@@ -211,7 +211,7 @@ if (!navigator.geolocation) {
 ## Post-Error Checklist
 
 Nach jedem Error:
-- [ ] Fehler dokumentiert (in CD-Manual)?
+- [ ] Fehler dokumentiert (in CLAUDE.md / COMPONENTS.md)?
 - [ ] Ursache analysiert?
 - [ ] Fix implementiert?
 - [ ] Re-deployed & getestet?

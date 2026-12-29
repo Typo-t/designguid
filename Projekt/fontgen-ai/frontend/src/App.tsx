@@ -14,6 +14,7 @@ import { KnowledgeMapView } from './components/KnowledgeMapView';
 import { PasswordGate } from './components/PasswordGate';
 import { AlertIcon, LibraryIcon, LockIcon, MindmapIcon, TypeStudioIcon } from './components/Icons';
 import { ApiProvider, API_PROVIDERS, GlyphInfo, QAStatus, downloadFont } from './services/api';
+import { DEFAULT_MODELS } from './lib/llm';
 import { DEFAULT_PARAMS, FontParams, Preset } from './lib/engine/params';
 import { renderFont } from './lib/generate';
 import { chatTurn } from './lib/chat';
@@ -385,7 +386,11 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
 
       {view === 'knowledge' && (
         <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6">
-          <KnowledgeMapView onOpenStudio={() => switchView('studio')} />
+          <KnowledgeMapView
+            onOpenStudio={() => switchView('studio')}
+            ai={apiKey ? { apiKey, provider: apiType, model: model || DEFAULT_MODELS[apiType] } : null}
+            onConnect={() => setKeyDialog(true)}
+          />
         </main>
       )}
 

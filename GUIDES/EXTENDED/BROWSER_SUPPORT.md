@@ -114,7 +114,7 @@ transform: rotate(45deg);
 
 ## Dokumentation
 
-**Im CD-Manual dokumentieren:**
+**Im CLAUDE.md / COMPONENTS.md dokumentieren:**
 - Min. Browser Versions
 - Polyfills/Fallbacks
 - Feature-Kompatibilität

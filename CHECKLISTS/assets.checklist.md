@@ -94,7 +94,7 @@ ffmpeg -i input.mov -vcodec libx264 -b:v 1500k -s 1920x1080 -r 24 output.mp4
 
 ---
 
-## CD-Manual
+## CLAUDE.md / COMPONENTS.md
 
 - [ ] Asset-Entscheidung dokumentiert?
 

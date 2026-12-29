@@ -1,9 +1,10 @@
-export type ApiProvider = 'gemini' | 'openai' | 'anthropic';
+export type ApiProvider = 'gemini' | 'openai' | 'anthropic' | 'mistral';
 
 export const DEFAULT_MODELS: Record<ApiProvider, string> = {
   gemini: 'gemini-2.5-flash',
   openai: 'gpt-4o',
-  anthropic: 'claude-sonnet-5-5'
+  anthropic: 'claude-sonnet-5-5',
+  mistral: 'mistral-small-latest'
 };
 
 const MAX_OUTPUT_TOKENS = 12000;
@@ -71,9 +72,10 @@ export async function callLLM(provider: ApiProvider, apiKey: string, model: stri
     }
     return { text, truncated: cand?.finishReason === 'MAX_TOKENS' };
   }
-  if (provider === 'openai') {
+  if (provider === 'openai' || provider === 'mistral') {
+    const isMistral = provider === 'mistral';
     const data = await postJson(
-      'https://api.openai.com/v1/chat/completions',
+      isMistral ? 'https://api.mistral.ai/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions',
       { Authorization: `Bearer ${key}` },
       {
         model,
@@ -82,10 +84,10 @@ export async function callLLM(provider: ApiProvider, apiKey: string, model: stri
         max_tokens: MAX_OUTPUT_TOKENS,
         response_format: { type: 'json_object' }
       },
-      'OpenAI'
+      isMistral ? 'Mistral' : 'OpenAI'
     );
     const text = data?.choices?.[0]?.message?.content;
-    if (!text) throw new Error('OpenAI returned no content.');
+    if (!text) throw new Error(`${isMistral ? 'Mistral' : 'OpenAI'} returned no content.`);
     return { text, truncated: data?.choices?.[0]?.finish_reason === 'length' };
   }
   const data = await postJson(

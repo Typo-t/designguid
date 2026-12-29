@@ -10,7 +10,7 @@
 - [ ] Nav-Label? (z.B. "Testimonials")
 - [ ] Position? (z.B. 5)
 - [ ] In Navigation zeigen? (default: ja)
-- [ ] CD-Manual updaten?
+- [ ] CLAUDE.md / COMPONENTS.md updaten?
 
 ---
 
@@ -77,9 +77,9 @@ Auf jeder beliebigen Unterseite ohne Vorkenntnis sofort beantwortbar:
 
 ---
 
-## CD-Manual
+## CLAUDE.md / COMPONENTS.md
 
-- [ ] Neue Section ins CD-Manual dokumentiert?
+- [ ] Neue Section ins CLAUDE.md / COMPONENTS.md dokumentiert?
 - [ ] Position/Reihenfolge aktuell?
 
 ---

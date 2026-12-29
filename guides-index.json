@@ -4,7 +4,7 @@
 
   "tracks": {
     "designsystem": {
-      "description": "Create Design System / CD-Manual HTML",
+      "description": "Create or evolve a Design System",
       "start": "GUIDES/02_CONCEPT/design_concept.md",
       "guides": [
         "GUIDES/02_CONCEPT/design_concept.md",
@@ -17,10 +17,10 @@
       ]
     },
     "website": {
-      "description": "Website / Landing Page Rebuild Framework",
-      "start": "GUIDES/KERN/PROJEKT_BRIEF.md",
+      "description": "Website, SaaS & PWA Framework",
+      "start": "GUIDES/KERN/CONTEXT.md",
       "guides": [
-        "GUIDES/KERN/PROJEKT_BRIEF.md",
+        "GUIDES/KERN/CONTEXT.md",
         "GUIDES/01_STRATEGY/customer.md",
         "GUIDES/01_STRATEGY/brand_growth_dba.md",
         "GUIDES/01_STRATEGY/shareholder.md",
@@ -107,10 +107,9 @@
   },
 
   "tasks": {
-    "designsystem-html":   "GUIDES/02_CONCEPT/design_concept.md",
-    "cd-manual":           "GUIDES/02_CONCEPT/design_concept.md",
+    "designsystem":        "GUIDES/02_CONCEPT/design_concept.md",
     "design-decisions":    "GUIDES/03_EXECUTION/layouting.md",
-    "rebuild":             "GUIDES/KERN/PROJEKT_BRIEF.md",
+    "rebuild":             "GUIDES/KERN/CONTEXT.md",
     "ralph-loop":          "GUIDES/03_EXECUTION/technical/automation.md",
     "design-tokens":       "GUIDES/03_EXECUTION/colors.md",
     "colors":              "GUIDES/03_EXECUTION/colors.md",

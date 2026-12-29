@@ -17,7 +17,7 @@
 
 ## 6 Hard Rules
 
-1. **No code without brief.** For website rebuilds, fill out `GUIDES/KERN/PROJEKT_BRIEF.md` first.
+1. **No code without context.** Read the project's existing `CLAUDE.md` / `COMPONENTS.md` and requirements first.
 2. **Never load all guides.** Use `guides-index.json` to find the right file.
 3. **No magic numbers.** All spacing, colors, radii from `GUIDES/KERN/design-tokens-mini.md` (always load).
 4. **No external fonts or icons – FORBIDDEN.** Fonts always local WOFF2, icons always inline SVG. No Google Fonts CDN, no font/icon provider, no icon CDN, no external `@font-face src` — any host. `./check.sh` blocks violations. → `GUIDES/03_EXECUTION/typography.md` & `components.md`.
@@ -30,8 +30,8 @@
 
 | What does the user want? | Track | Start here |
 |---|---|---|
-| Build a Design System / CD-Manual HTML | `designsystem` | `GUIDES/02_CONCEPT/design_concept.md` |
-| Build a website / landing page / rebuild | `website` | `GUIDES/KERN/PROJEKT_BRIEF.md` |
+| Build / evolve a Design System | `designsystem` | `GUIDES/02_CONCEPT/design_concept.md` |
+| Build a website / SaaS / PWA / landing page | `website` | `GUIDES/KERN/CONTEXT.md` |
 
 → Then use `guides-index.json` for the exact guide path.
 

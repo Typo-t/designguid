@@ -23,14 +23,31 @@ import {
   MindmapIcon,
   RefreshIcon,
   SearchIcon,
+  SendIcon,
+  SparkIcon,
   TypeStudioIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from './Icons';
+import {
+  KnowledgeAiAccess,
+  KnowledgeAiMatch,
+  KnowledgeAiResult,
+  askKnowledgeAi,
+} from '../lib/knowledgeAi';
 
 export interface KnowledgeMapViewProps {
   onOpenStudio: () => void;
+  ai: KnowledgeAiAccess | null;
+  onConnect: () => void;
 }
+
+const AI_EXAMPLE_CHIPS = [
+  'Friction in Formularen',
+  'Concentric Radius',
+  'Byron Sharp DBAs',
+  'transitions.dev Modal',
+];
 
 type DisplayMode = 'mindmap' | 'directory';
 
@@ -493,7 +510,7 @@ function bezierPath(x1: number, y1: number, x2: number, y2: number): string {
   return `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
 }
 
-export function KnowledgeMapView({ onOpenStudio }: KnowledgeMapViewProps) {
+export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapViewProps) {
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['knowledge-index'],
     queryFn: fetchKnowledgeIndex,
@@ -506,6 +523,16 @@ export function KnowledgeMapView({ onOpenStudio }: KnowledgeMapViewProps) {
   const [query, setQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<{ category: KnowledgeCategory; doc: KnowledgeDoc } | null>(null);
+
+  // Ask AI Chapter Navigator state
+  const [aiQuestion, setAiQuestion] = useState('');
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiResult, setAiResult] = useState<KnowledgeAiResult | null>(null);
+  const [highlightedDocId, setHighlightedDocId] = useState<string | null>(null);
+  const [focusedSectionId, setFocusedSectionId] = useState<string | null>(null);
+  const [focusNonce, setFocusNonce] = useState(0);
 
   // Copy states
   const contextCacheRef = useRef<string | null>(null);
@@ -539,6 +566,81 @@ export function KnowledgeMapView({ onOpenStudio }: KnowledgeMapViewProps) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selected]);
+
+  // Smooth-scroll focused section into view when opened via AI navigator
+  useEffect(() => {
+    if (!selected || !focusedSectionId) return;
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`section-${focusedSectionId}`);
+      if (!el) return;
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [selected, focusedSectionId, focusNonce]);
+
+  const openMatch = useCallback(
+    (match: KnowledgeAiMatch) => {
+      if (!data) return;
+      for (const category of data.categories) {
+        const doc = category.docs.find((d) => d.id === match.docId);
+        if (doc) {
+          setQuery('');
+          setExpandedIds((prev) => {
+            if (prev.has(category.id)) return prev;
+            const next = new Set(prev);
+            next.add(category.id);
+            return next;
+          });
+          setHighlightedDocId(doc.id);
+          setSelected({ category, doc });
+          setFocusedSectionId(match.sectionId ?? null);
+          setFocusNonce((n) => n + 1);
+          return;
+        }
+      }
+    },
+    [data]
+  );
+
+  const runAiQuestion = useCallback(
+    async (rawQuestion: string) => {
+      const trimmed = rawQuestion.trim();
+      if (!trimmed || !data || aiBusy) return;
+      setAiQuestion(trimmed);
+      setAiError(null);
+      if (!ai) {
+        setPendingQuestion(trimmed);
+        onConnect();
+        return;
+      }
+      setAiBusy(true);
+      try {
+        const res = await askKnowledgeAi(data, trimmed, ai);
+        setAiResult(res);
+        if (res.primary) {
+          openMatch(res.primary);
+        }
+      } catch (e) {
+        setAiError(e instanceof Error ? e.message : 'AI lookup failed.');
+      } finally {
+        setAiBusy(false);
+      }
+    },
+    [ai, aiBusy, data, onConnect, openMatch]
+  );
+
+  // Automatically execute a queued question as soon as the user connects their AI key
+  useEffect(() => {
+    if (ai && pendingQuestion && data && !aiBusy) {
+      const queued = pendingQuestion;
+      setPendingQuestion(null);
+      void runAiQuestion(queued);
+    }
+  }, [ai, pendingQuestion, data, aiBusy, runAiQuestion]);
 
   const trimmedQuery = query.trim().toLowerCase();
 
@@ -842,6 +944,177 @@ export function KnowledgeMapView({ onOpenStudio }: KnowledgeMapViewProps) {
               )}
             </button>
           </div>
+        </div>
+
+        {/* Ask AI Chapter Navigator Bar */}
+        <div className="pt-3 border-t border-neutral-200 space-y-2.5">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!ai && !aiQuestion.trim()) {
+                onConnect();
+                return;
+              }
+              void runAiQuestion(aiQuestion);
+            }}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+            aria-label="Ask AI Chapter Navigator"
+          >
+            <div className="relative flex-1 min-w-[220px]">
+              <SparkIcon className="w-4 h-4 text-primary-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={aiQuestion}
+                onChange={(e) => setAiQuestion(e.target.value)}
+                placeholder="Ask AI about any principle, rule or UX pattern…"
+                aria-label="Ask AI about any principle, rule or UX pattern"
+                disabled={aiBusy}
+                className="w-full min-h-[48px] pl-10 pr-11 rounded-md border border-neutral-300 bg-surface-subtle text-sm text-neutral-900 placeholder:text-neutral-500 focus:bg-surface focus:border-primary-600 disabled:opacity-70 transition-colors"
+              />
+              {aiQuestion && !aiBusy && (
+                <button
+                  type="button"
+                  onClick={() => setAiQuestion('')}
+                  aria-label="Clear AI question"
+                  className="t-press absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-md flex items-center justify-center text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200/70"
+                >
+                  <CloseIcon className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={aiBusy || (Boolean(ai) && !aiQuestion.trim())}
+              className="t-press shrink-0 inline-flex items-center justify-center gap-2 px-4 min-h-[48px] rounded-md bg-neutral-900 hover:bg-neutral-800 disabled:opacity-60 text-neutral-50 text-sm font-medium shadow-elevation-1 transition-colors"
+            >
+              {aiBusy ? (
+                <>
+                  <span className="spinner !w-4 !h-4 !border-white/30 !border-t-white" aria-hidden="true" />
+                  <span>Searching knowledge map…</span>
+                </>
+              ) : ai ? (
+                <>
+                  <SendIcon className="w-4 h-4 shrink-0" />
+                  <span>Ask AI</span>
+                </>
+              ) : (
+                <>
+                  <SparkIcon className="w-4 h-4 shrink-0" />
+                  <span>{aiQuestion.trim() ? 'Ask AI · Connect key' : 'Connect AI key'}</span>
+                </>
+              )}
+            </button>
+          </form>
+
+          {/* Example chips when no AI answer is open */}
+          {!aiResult && !aiBusy && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-neutral-500 mr-1">Try:</span>
+              {AI_EXAMPLE_CHIPS.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  onClick={() => void runAiQuestion(example)}
+                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-pill border border-neutral-200 bg-surface-subtle hover:bg-neutral-100 hover:border-neutral-300 text-xs font-medium text-neutral-700 hover:text-neutral-900 transition-colors"
+                >
+                  <SparkIcon className="w-3 h-3 text-primary-600 shrink-0" />
+                  <span>{example}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Inline loading status */}
+          {aiBusy && (
+            <div
+              className="flex items-center gap-2.5 text-xs text-neutral-600 px-1"
+              role="status"
+              aria-live="polite"
+            >
+              <span className="spinner !w-3.5 !h-3.5" aria-hidden="true" />
+              <span>Searching knowledge map…</span>
+            </div>
+          )}
+
+          {/* AI error banner */}
+          {aiError && (
+            <div
+              className="t-shake flex items-start justify-between gap-2.5 text-sm text-red-800 bg-red-50 border border-red-200 rounded-md p-3"
+              role="alert"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertIcon className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
+                <span className="min-w-0">{aiError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiError(null)}
+                aria-label="Dismiss AI error"
+                className="t-press shrink-0 w-8 h-8 rounded-md flex items-center justify-center text-red-700 hover:bg-red-100"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* AI Answer Banner */}
+          {aiResult && !aiBusy && (
+            <div
+              className="t-panel-reveal bg-primary-50/60 border border-primary-200 rounded-md p-4 space-y-3"
+              role="region"
+              aria-label="AI Answer"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <span className="w-7 h-7 rounded-md bg-primary-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                    <SparkIcon className="w-4 h-4" />
+                  </span>
+                  <p className="text-sm text-neutral-900 leading-relaxed max-w-[65ch]">
+                    {aiResult.answer}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAiResult(null);
+                    setHighlightedDocId(null);
+                    setFocusedSectionId(null);
+                  }}
+                  aria-label="Dismiss AI answer"
+                  className="t-press shrink-0 w-10 h-10 rounded-md flex items-center justify-center text-neutral-600 hover:text-neutral-900 hover:bg-primary-100/70"
+                >
+                  <CloseIcon className="w-4 h-4" />
+                </button>
+              </div>
+
+              {(aiResult.primary || aiResult.related.length > 0) && (
+                <div className="flex flex-wrap items-center gap-2 pl-0 sm:pl-9">
+                  {aiResult.primary && (
+                    <button
+                      type="button"
+                      onClick={() => openMatch(aiResult.primary!)}
+                      className="t-press inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-md bg-primary-600 hover:bg-primary-700 text-white text-xs font-medium shadow-elevation-1 transition-colors"
+                    >
+                      <FileTextIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{aiResult.primary.label}</span>
+                    </button>
+                  )}
+                  {aiResult.related.map((rel) => (
+                    <button
+                      key={`${rel.docId}:${rel.sectionId ?? ''}`}
+                      type="button"
+                      onClick={() => openMatch(rel)}
+                      className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-primary-200 bg-surface hover:bg-primary-50 text-neutral-900 text-xs font-medium transition-colors"
+                    >
+                      <ChevronRightIcon className="w-3.5 h-3.5 text-primary-700 shrink-0" />
+                      <span>{rel.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Toolbar Row */}
@@ -1194,6 +1467,7 @@ export function KnowledgeMapView({ onOpenStudio }: KnowledgeMapViewProps) {
 
                     {docs.map(({ doc, x, y }) => {
                       const isActive = selected?.doc.id === doc.id;
+                      const isHighlighted = highlightedDocId === doc.id;
                       const isDocCopied = copiedKey === `doc:${doc.id}`;
                       return (
                         <div
@@ -1206,14 +1480,19 @@ export function KnowledgeMapView({ onOpenStudio }: KnowledgeMapViewProps) {
                             height: DOC_H,
                           }}
                           className={`t-hover-lift absolute rounded-md bg-surface border overflow-hidden flex items-stretch shadow-elevation-1 ${
-                            isActive
-                              ? 'border-primary-600 ring-2 ring-primary-600/20'
-                              : 'border-neutral-200 hover:border-neutral-400'
+                            isHighlighted
+                              ? 'border-primary-600 ring-2 ring-primary-600'
+                              : isActive
+                                ? 'border-primary-600 ring-2 ring-primary-600/20'
+                                : 'border-neutral-200 hover:border-neutral-400'
                           }`}
                         >
                           <button
                             type="button"
-                            onClick={() => setSelected({ category, doc })}
+                            onClick={() => {
+                              setFocusedSectionId(null);
+                              setSelected({ category, doc });
+                            }}
                             className="t-press flex-1 min-w-0 h-full text-left px-3.5 py-2.5 pr-2 flex flex-col justify-between hover:bg-neutral-50/70 transition-colors"
                           >
                             <div className="flex items-center justify-between gap-2">
@@ -1311,14 +1590,22 @@ export function KnowledgeMapView({ onOpenStudio }: KnowledgeMapViewProps) {
                     <div className="space-y-2 pt-1">
                       {category.docs.map((doc) => {
                         const isDocCopied = copiedKey === `doc:${doc.id}`;
+                        const isHighlighted = highlightedDocId === doc.id;
                         return (
                           <div
                             key={doc.id}
-                            className="t-hover-lift w-full rounded-md border border-neutral-200 bg-surface hover:border-neutral-400 flex items-stretch overflow-hidden"
+                            className={`t-hover-lift w-full rounded-md border bg-surface flex items-stretch overflow-hidden ${
+                              isHighlighted
+                                ? 'border-primary-600 ring-2 ring-primary-600'
+                                : 'border-neutral-200 hover:border-neutral-400'
+                            }`}
                           >
                             <button
                               type="button"
-                              onClick={() => setSelected({ category, doc })}
+                              onClick={() => {
+                                setFocusedSectionId(null);
+                                setSelected({ category, doc });
+                              }}
                               className="t-press flex-1 min-w-0 min-h-[48px] text-left p-3 pr-2 flex items-start justify-between gap-3 hover:bg-neutral-50/70 transition-colors"
                             >
                               <div className="min-w-0">
@@ -1472,16 +1759,36 @@ export function KnowledgeMapView({ onOpenStudio }: KnowledgeMapViewProps) {
 
               {selected.doc.sections.length > 0 ? (
                 <div className="space-y-2.5">
-                  {selected.doc.sections.map((section, idx) => (
-                    <Disclosure
-                      key={section.id}
-                      title={section.title}
-                      hint={section.preview || undefined}
-                      defaultOpen={idx === 0}
-                    >
-                      <MarkdownBlock content={section.content} />
-                    </Disclosure>
-                  ))}
+                  {selected.doc.sections.map((section, idx) => {
+                    const isFocused = focusedSectionId === section.id;
+                    return (
+                      <div
+                        key={`${selected.doc.id}:${section.id}:${isFocused ? focusNonce : 0}`}
+                        id={`section-${section.id}`}
+                        className={`scroll-mt-4 rounded-md ${isFocused ? 'ring-2 ring-primary-600/30' : ''}`}
+                      >
+                        <Disclosure
+                          title={
+                            isFocused ? (
+                              <span className="inline-flex flex-wrap items-center gap-2">
+                                <span>{section.title}</span>
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-pill bg-primary-50 border border-primary-200 text-primary-800 text-[11px] font-semibold">
+                                  <SparkIcon className="w-3 h-3 shrink-0" />
+                                  <span>AI match</span>
+                                </span>
+                              </span>
+                            ) : (
+                              section.title
+                            )
+                          }
+                          hint={section.preview || undefined}
+                          defaultOpen={focusedSectionId ? isFocused : idx === 0}
+                        >
+                          <MarkdownBlock content={section.content} />
+                        </Disclosure>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="rounded-md border border-neutral-200 bg-surface p-4">

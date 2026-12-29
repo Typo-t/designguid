@@ -194,7 +194,7 @@ app.post('/webhooks/stripe', (req, res) => {
 - [ ] CORS/CSP konfiguriert?
 - [ ] Fallback falls API down?
 - [ ] Webhooks getestet (falls relevant)?
-- [ ] Dokumentiert im CD-Manual?
+- [ ] Dokumentiert im CLAUDE.md / COMPONENTS.md?
 - [ ] Monitoring/Alerts eingebaut?
 
 ---

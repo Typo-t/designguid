@@ -10,7 +10,7 @@
 - [ ] Zielordner klar? (z.B. `/var/www/html/`)
 - [ ] `.env` NICHT in Upload-Liste? (git status check)
 - [ ] `*.md` NICHT dabei?
-- [ ] `cd-manual/`, `analysis/`, `src/` NICHT dabei?
+- [ ] `analysis/`, `src/` NICHT dabei?
 - [ ] `robots.txt` vorhanden?
 - [ ] `sitemap.xml` vorhanden?
 - [ ] `404.html` vorhanden?
@@ -56,7 +56,7 @@ git push origin v1.2.0
 ## Post-Deploy
 
 - [ ] CHANGELOG.md aktualisiert?
-- [ ] CD-Manual mit Deploy-Info aktualisiert?
+- [ ] CLAUDE.md / COMPONENTS.md mit Deploy-Info aktualisiert?
 - [ ] User benachrichtigt mit Link?
 - [ ] Webspace erreichbar + funktioniert? (testet 1 Seite)
 

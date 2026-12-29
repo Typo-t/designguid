@@ -87,7 +87,7 @@ Jede Liste, jeder Grid, jedes Dashboard braucht:
 
 ### 9. Dokumentation bleibt aktuell
 
-Wenn eine Design-Entscheidung getroffen wird (neue Farbe, neuer Font, neue Sektion) → CD-Manual aktualisieren.
+Wenn eine Design-Entscheidung getroffen wird (neue Farbe, neuer Font, neue Komponente) → `CLAUDE.md` / `COMPONENTS.md` aktualisieren.
 
 Nicht: "ich mach das spaeter". Sofort.
 
@@ -119,7 +119,7 @@ Wenn Regeln in Konflikt stehen, gilt:
 
 ```
 1. Explizite User-Anweisung (hoechste Prioritaet)
-2. PROJEKT_BRIEF.md (projektspezifische Entscheidungen)
+2. Projekt-Doku (CLAUDE.md / COMPONENTS.md)
 3. Diese RULES.md
 4. DESIGN_SYSTEM.md
 5. STYLE.md

@@ -154,7 +154,7 @@ git commit -m "Add: Dark mode toggle
 
 - Added CSS variables for dark theme
 - Implemented localStorage persistence
-- Updated CD-Manual"
+- Updated CLAUDE.md / COMPONENTS.md"
 ```
 
 ---
@@ -271,7 +271,7 @@ npm run build  # Siehe Fehlermeldungen
 
 - Lese QUICK_START.md regelmäßig (Workflows ändern sich)
 - Frag Agent wenn etwas unklar ist
-- Dokumentiere Änderungen ins CD-Manual
+- Dokumentiere Änderungen ins CLAUDE.md / COMPONENTS.md
 - Teste lokal vor Deploy!
 
 ---
@@ -286,7 +286,7 @@ npm run build  # Siehe Fehlermeldungen
 - [ ] `http://localhost:3000` erreichbar?
 - [ ] QUICK_START.md gelesen?
 - [ ] DESIGN_SYSTEM.md gelesen?
-- [ ] cd-manual/index.html geöffnet?
+- [ ] CLAUDE.md / COMPONENTS.md geöffnet?
 - [ ] Erste kleine Änderung lokal gemacht?
 - [ ] Commit & Push durchgeführt?
 

@@ -9,7 +9,8 @@ export type ApiProvider = Provider;
 export const API_PROVIDERS: Record<ApiProvider, { label: string; placeholder: string }> = {
   gemini: { label: 'Google Gemini', placeholder: 'AIza… or AQ.…' },
   openai: { label: 'OpenAI', placeholder: 'sk-...' },
-  anthropic: { label: 'Anthropic Claude', placeholder: 'sk-ant-...' }
+  anthropic: { label: 'Anthropic Claude', placeholder: 'sk-ant-...' },
+  mistral: { label: 'Mistral AI', placeholder: '32-character Mistral API key' }
 };
 
 export function detectProvider(key: string): ApiProvider | null {
@@ -17,6 +18,7 @@ export function detectProvider(key: string): ApiProvider | null {
   if (k.startsWith('AIza') || k.startsWith('AQ.')) return 'gemini';
   if (k.startsWith('sk-ant-')) return 'anthropic';
   if (k.startsWith('sk-')) return 'openai';
+  if (/^[A-Za-z0-9]{32}$/.test(k)) return 'mistral';
   return null;
 }
 
@@ -26,6 +28,7 @@ export function isValidApiKey(key: string, provider?: ApiProvider): boolean {
   if (provider === 'gemini') return k.startsWith('AIza') || k.startsWith('AQ.');
   if (provider === 'anthropic') return k.startsWith('sk-ant-');
   if (provider === 'openai') return k.startsWith('sk-');
+  if (provider === 'mistral') return k.length >= 16 && /^[A-Za-z0-9_-]+$/.test(k);
   return true;
 }
 

@@ -199,7 +199,7 @@ project/
 feat: Hero-Section mit Paragraph-Reveal hinzugefuegt
 fix: Mobile Navigation Overflow behoben
 style: Spacing-Token in Card-Komponente vereinheitlicht
-docs: CD-Manual mit Primärfarbe aktualisiert
+docs: COMPONENTS.md mit Primärfarbe aktualisiert
 perf: Hero-Video auf 1.8MB komprimiert
 ```
 

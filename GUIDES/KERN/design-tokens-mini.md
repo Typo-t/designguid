@@ -40,7 +40,7 @@
 ```css
 --color-primary-100: hsl(H, S%, 95%);
 --color-primary-200: hsl(H, S%, 85%);
---color-primary-300: hsl(H, S%, 60%);  /* BASE – aus PROJEKT_BRIEF */
+--color-primary-300: hsl(H, S%, 60%);  /* BASE – Brand Primary */
 --color-primary-400: hsl(H, S%, 45%);
 --color-primary-500: hsl(H, S%, 30%);
 --color-primary-600: hsl(H, S%, 20%);

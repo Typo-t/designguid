@@ -41,9 +41,9 @@ Dieses Repository ist der **zentrale Wissens-Hub** für alle Webprojekte. Es ent
 ### Der Workflow-Prozess
 
 ```
-1. PROJEKT_BRIEF.md ausfüllen (Analyse vor Code)
-2. Design-Tokens ableiten (keine Magic Numbers)
-3. Sektionen-Reihenfolge bestätigen (kein Code ohne Freigabe)
+1. Projektkontext prüfen (CLAUDE.md / COMPONENTS.md / Anforderungen)
+2. Design-Tokens nutzen oder ableiten (keine Magic Numbers)
+3. Struktur & Sektionen abstimmen
 4. Bauen (iterativ, mit Validator-Loop)
 5. QA + Deploy (Checkliste abarbeiten)
 ```
@@ -67,7 +67,6 @@ Dieses Repository ist der **zentrale Wissens-Hub** für alle Webprojekte. Es ent
 | `GUIDES/03_EXECUTION/technical/` | Technische Guides (SEO, Legal, Security, QA, Deploy, Forms, Automation) |
 | `GUIDES/KERN/STYLE.md` | Code-Stil-Konventionen |
 | `GUIDES/KERN/RULES.md` | Verbindliche Agenten-Regeln |
-| `GUIDES/KERN/PROJEKT_BRIEF.md` | Template für das Projektbriefing |
 | `CHECKLISTS/` | Schnell-Referenzen pro Workflow |
 
 ---
@@ -75,11 +74,10 @@ Dieses Repository ist der **zentrale Wissens-Hub** für alle Webprojekte. Es ent
 ## Technischer Stack – Defaults
 
 ```
-HTML/CSS/JS:    Vanilla-first. Kein Framework-Overhead für einfache Sites.
-CSS:            Custom Properties (Tokens), kein Tailwind in Produktion (außer User wünscht es)
-JS:             Vanilla ES6+. Kein jQuery. Alpine.js erlaubt für kleine Interaktivität.
-Framework:      Astro (Static), Next.js (wenn SSR nötig)
-Build:          Vite oder Parcel (kein Webpack außer Zwang)
+Framework:      Projektabhängig (React/Vite/Next.js/SvelteKit für SaaS/PWAs; Astro/HTML für Content-Sites)
+CSS:            Custom Properties (Tokens) – pur oder gemappt in Tailwind
+JS / TS:        TypeScript / ES6+. Kein jQuery.
+Build:          Vite
 Icons:          Inline SVG (Heroicons, Lucide, Phosphor – MIT-Lizenz)
 Fonts:          Self-hosted WOFF2
 Bilder:         WebP, <200KB Desktop
@@ -90,7 +88,6 @@ Bilder:         WebP, <200KB Desktop
 ## Was dieser Agent NICHT tut
 
 - Keine Entscheidungen ohne Kontext treffen.
-- Keinen Code schreiben, bevor der Projektbrief ausgefüllt ist.
 - Keine externen CDN-Requests ohne DSGVO-Prüfung einbauen.
 - Keine Magic Numbers – alles aus dem Token-System.
 

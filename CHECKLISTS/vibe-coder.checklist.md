@@ -27,7 +27,6 @@ Projekt/
 ├── 📁 docs/             ← "Dokumentation" (alt, siehe GUIDES/)
 ├── 📁 GUIDES/           ← "Detaillierte Guides"
 ├── 📁 CHECKLISTS/       ← "Quick Referenzen"
-├── 📁 cd-manual/        ← "Design Manual"
 ├── 🔧 .env              ← "NIEMALS committen!"
 └── 📖 QUICK_START.md    ← "Start hier"
 ```
@@ -69,11 +68,11 @@ Projekt/
 
 ---
 
-## Tag 2-3: CD-Manual & Git (1 Std)
+## Tag 2-3: CLAUDE.md / COMPONENTS.md & Git (1 Std)
 
-**CD-Manual öffnen:**
+**CLAUDE.md / COMPONENTS.md öffnen:**
 ```
-cd-manual/index.html
+CLAUDE.md / COMPONENTS.md
 ```
 - [ ] Geöffnet im Browser?
 - [ ] Design-Entscheidungen sehen?
@@ -99,7 +98,7 @@ Wenn du Code schreibst, verwende diese Quick-Referenzen:
 |------|-----------|
 | Navigation/Sections | [navigation.checklist.md](navigation.checklist.md) |
 | Bilder/Videos | [assets.checklist.md](assets.checklist.md) |
-| Design dokumentieren | [cd-manual.checklist.md](cd-manual.checklist.md) |
+| Design dokumentieren | `CLAUDE.md` / `COMPONENTS.md` |
 | Deploy | [deploy.checklist.md](deploy.checklist.md) |
 
 ---
@@ -109,8 +108,8 @@ Wenn du Code schreibst, verwende diese Quick-Referenzen:
 **"Wo sind die detaillierten Informationen?"**
 → GUIDES/ Ordner (WORKFLOW_*.md Dateien)
 
-**"Was ist die CD-Manual?"**
-→ Design-Entscheidungs-Dokumentation (cd-manual/index.html)
+**"Was ist die CLAUDE.md / COMPONENTS.md?"**
+→ Design-Entscheidungs-Dokumentation (CLAUDE.md / COMPONENTS.md)
 
 **"Wie deploye ich?"**
 → CHECKLISTS/deploy.checklist.md (1 Seite) oder GUIDES/WORKFLOW_DEPLOYMENT.md (Details)
@@ -127,11 +126,11 @@ Wenn du Code schreibst, verwende diese Quick-Referenzen:
 
 1. ✅ `public/` = deployed
 2. ❌ `.env` = niemals committen
-3. ❌ `*.md`, `cd-manual/` = nicht deployed
+3. ❌ `*.md` = nicht deployed
 4. ✅ Bilder = WebP, komprimiert
 5. ✅ Videos = MP4 H.264, komprimiert
 6. ✅ Sections = mit ID + data-Attributen
-7. ✅ Design-Entscheidung = ins CD-Manual
+7. ✅ Design-Entscheidung = ins CLAUDE.md / COMPONENTS.md
 8. ✅ Deploy = Webspace + Git Push + Tag
 
 ---

@@ -36,7 +36,7 @@ export function ApiKeyInput({ onSubmit, onClose }: ApiKeyInputProps) {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isValidApiKey(apiKey, provider)) {
-      setError(`That does not look like a ${API_PROVIDERS[provider].label} key (it starts with ${API_PROVIDERS[provider].placeholder}).`);
+      setError(`That does not look like a valid ${API_PROVIDERS[provider].label} key (${API_PROVIDERS[provider].placeholder}).`);
       setErrorShake((n) => n + 1);
       return;
     }
@@ -58,7 +58,7 @@ export function ApiKeyInput({ onSubmit, onClose }: ApiKeyInputProps) {
           <div className="min-w-0">
             <h2 className="text-xl font-bold text-neutral-900 leading-tight">Connect your AI</h2>
             <p className="text-sm text-neutral-600 mt-1">
-              Paste your API key to design fonts with AI. It stays in this browser and goes directly to your provider.
+              Paste your API key to ask the Knowledge Map and design fonts with AI. It stays in this browser and goes directly to your provider.
             </p>
           </div>
           <button

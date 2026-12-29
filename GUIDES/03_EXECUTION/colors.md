@@ -49,17 +49,7 @@ Color is one of the most powerful Distinctive Brand Assets (DBAs):
 
 ---
 
-## 5. State of the Art 2026 (OKLCH, P3, APCA)
-Prefer modern color engineering over legacy HSL where support allows:
-- **OKLCH / OKLab working space:** perceptually uniform — equal lightness steps *look* equal, avoiding the washed-out mid-tones HSL produces. Define scales in `oklch(L C H)` for even, predictable ramps.
-- **Wide-gamut P3:** richer, more accurate color on modern displays; always keep an sRGB fallback.
-- **Modern CSS color:** derive scales and themes from few base values via `color-mix()`, relative color syntax, and `light-dark()` (auto light/dark theming).
-- **APCA contrast (WCAG 3 draft):** for perceptually accurate legibility beyond the flat 4.5:1 of WCAG 2 — especially for large/thin type and dark mode. Keep 4.5:1 (WCAG AA) as the hard minimum, use APCA to fine-tune.
-
-```css
-:root {
-  /* even, perceptual ramp */
-  --color-primary-300: oklch(0.62 0.17 264);
-  --color-primary-400: oklch(0.52 0.17 264);
-}
-```
+## 5. Dark/Light Theming & Contrast Fine-Tuning
+Keep your existing Dark/Light CSS token system consistent across surfaces and states:
+- **Semantic Tokens:** Map surface, ink, border, and accent roles to CSS custom properties so Light and Dark modes stay clean and maintainable without rewriting color spaces.
+- **Contrast Verification:** Keep **4.5:1 (WCAG AA)** as the hard minimum for body text (and **3:1** for UI components/large text); optionally use APCA to fine-tune legibility on thin display type and dark surfaces.

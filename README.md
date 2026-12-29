@@ -1,6 +1,6 @@
 # Push8 – Design System & Website Guide
 
-Verbindliche Richtlinien für Push8-Webprojekte und interaktive CD-Manual HTML-Dateien.
+Verbindliche Richtlinien für Design-Systeme, Websites, SaaS-Apps und PWAs.
 
 **Agenten starten hier:** → [QUICK_START.md](QUICK_START.md)
 

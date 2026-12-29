@@ -7,14 +7,12 @@ Verbindliche Stack-Entscheidungen fuer Webprojekte. Basiert auf Performance, DSG
 ## Stack-Entscheidung: Schnell-Referenz
 
 ```
-Landing Page (Standard):     Plain HTML + CSS + GSAP
-Landing Page (mehrere Seiten): Astro + CSS + GSAP
-Mit Kundenredaktion:         Astro + Sanity CMS
-Web-App-Features:            SvelteKit
-Wenn Kunde React fordert:    Next.js (nur dann)
+SaaS / PWA / Web-App:        React / Vite / Next.js / SvelteKit + Tailwind oder CSS Tokens
+Content / Marketing-Sites:   Astro / Next.js / Plain HTML + CSS Tokens
+Mit Kundenredaktion:         Headless CMS (z. B. Sanity)
 ```
 
-**Regel:** Nimm das einfachste Tool das die Anforderungen erfuellt. Nicht das modernste.
+**Regel:** Nimm das Tool, das zum Projekttyp passt (z. B. React + Tailwind für SaaS/PWAs, Astro/HTML für schlanke Marketing-Sites). Entscheidend sind Token-Disziplin, Performance und DSGVO – nicht das Framework.
 
 ---
 
@@ -94,56 +92,19 @@ Astro Landing Page:        0 KB JS (reines HTML/CSS)
 
 ---
 
-## Animations-Stack: GSAP + ScrollTrigger
+## Animations-Stack: CSS Transitions, Motion-Tokens & Framework-Tools
 
-### Warum GSAP
-- Industriestandard fuer Web-Animationen
-- Praezise Timeline-Kontrolle
-- Performant (requestAnimationFrame-basiert)
-- Funktioniert mit jedem Framework oder plain HTML
-
-### GSAP Module
-
-| Modul | Lizenz | Verwendung |
-|---|---|---|
-| GSAP Core | Free | Basis-Animationen, Timelines, Easings |
-| ScrollTrigger | Free | Scroll-basierte Trigger, Pinning, Scrubbing |
-| SplitText | Club (99$/Jahr) | Text-Animationen Zeile/Buchstabe |
-| Draggable | Free | Drag-Interaktionen |
-
-### Pflicht-Animationen
-
-**Hero-Animation (jede Seite):**
-- Paragraph-Reveal: Ueberschrift + Text kommen nacheinander von unten
-- Easing: `cubic-bezier(0.22, 1, 0.36, 1)`
-- Optional: leichter Parallax auf Hero-Bild
-
-**Reveal-System (jede Seite):**
-```js
-gsap.from(".reveal", {
-  y: 40,
-  opacity: 0,
-  duration: 0.8,
-  ease: "power3.out",
-  stagger: 0.1,
-  scrollTrigger: { trigger: ".reveal", start: "top 85%" }
-});
-```
-
-**Micro-Interactions (immer):**
-- Button Hover: 120ms, ease-out
-- Card Hover: translateY(-4px) + Shadow
-- Formular-Feedback: Shake bei Fehler, Checkmark bei Erfolg
+Nutze für UI-Motion primär CSS-Transitions über das zentrale Token-System (`GUIDES/03_EXECUTION/motion_interaction.md`, `transitions.dev` Free Tier) sowie bei Bedarf das passende Animations-Tool deines Stacks (z. B. Framer Motion in React-Apps oder Web Animations API).
 
 ### Dauer-Referenz
 
 | Element | Dauer | Easing |
 |---|---|---|
-| Button Hover | 120ms | ease-out |
-| Modal oeffnen | 300ms | spring |
-| Modal schliessen | 200ms | ease-in |
-| Scroll-Reveal | 600–800ms | power3.out |
-| Seitenwechsel | 500ms | ease-in-out |
+| Button Hover | 120–150ms | `var(--ease-smooth-out)` |
+| Modal oeffnen | 250ms | `var(--ease-smooth-out)` |
+| Modal schliessen | 150ms | `var(--ease-smooth-out)` |
+| Scroll-Reveal | 400–600ms | `var(--ease-smooth-out)` |
+| Seitenwechsel | 300–500ms | `var(--ease-smooth-out)` |
 
 ### Niemals
 - `transition: all` – immer spezifische Properties
@@ -157,12 +118,9 @@ gsap.from(".reveal", {
 
 | Tool | Problem |
 |---|---|
-| **React/Next.js fuer Landing Pages** | JS-Bundle zu gross, LCP leidet, Overkill |
-| **Framer Motion** | React-abhaengig, unnoetig fuer statische Sites |
 | **AOS / Animate.css** | Zu generisch, kaum Kontrolle, KI-Slop-Feeling |
-| **Lottie** | Grosse Dateien, Performance-Problem auf Mobile |
-| **WordPress** | Template-Fabrik, Sicherheitsrisiko, Performance-Probleme |
-| **Tailwind in Produktion** | Kein echtes Token-System, Utility-Class-Chaos, schlechte Wartbarkeit |
+| **Lottie (unkomprimiert)** | Grosse Dateien, Performance-Problem auf Mobile |
+| **WordPress (Template-Fabrik)** | Sicherheitsrisiko, Plugin-Bloat, Performance-Probleme |
 | **jQuery** | Ueberholt, unnoetig, Bloat |
 | **Bootstrap** | Generisches Aussehen, schwer zu ueberschreiben |
 
@@ -238,16 +196,16 @@ Langfristig (4+ Jahre):
 ## Vollstaendiger Default-Stack
 
 ```
-Framework:    Astro (ab 3 Seiten) / Plain HTML (darunter)
-CSS:          Custom Properties (Tokens), kein Tailwind
-JS:           Vanilla ES6+, Alpine.js fuer kleine Interaktivitaet
-Animationen:  GSAP + ScrollTrigger
+Framework:    Projektabhaengig (React/Vite/Next.js/SvelteKit fuer Apps/PWAs; Astro/HTML fuer Content-Sites)
+CSS:          Custom Properties (Tokens) – pur oder gemappt in Tailwind
+JS / TS:      TypeScript / ES6+
+Animationen:  CSS Transitions + Motion-Tokens (transitions.dev Free Tier) / stack-passende Motion-Lib
 Icons:        Inline SVG (Lucide / Phosphor – MIT-Lizenz)
 Fonts:        Self-hosted WOFF2 (kein Google Fonts CDN)
 Bilder:       WebP, <200KB Desktop, <picture> fuer Responsive
-CMS:          Sanity (wenn Kundenredaktion gewuenscht)
-Build:        Vite (in Astro integriert)
-Hosting:      Vercel / Netlify / Hetzner VPS
+CMS:          Headless CMS (z. B. Sanity) wenn Kundenredaktion gewuenscht
+Build:        Vite
+Hosting:      Vercel / Netlify / GitHub Pages / Hetzner VPS
 ```
 
 ---

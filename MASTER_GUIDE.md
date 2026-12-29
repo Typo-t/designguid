@@ -569,20 +569,10 @@ Color is one of the most powerful Distinctive Brand Assets (DBAs):
 
 ---
 
-## 5. State of the Art 2026 (OKLCH, P3, APCA)
-Prefer modern color engineering over legacy HSL where support allows:
-- **OKLCH / OKLab working space:** perceptually uniform — equal lightness steps *look* equal, avoiding the washed-out mid-tones HSL produces. Define scales in `oklch(L C H)` for even, predictable ramps.
-- **Wide-gamut P3:** richer, more accurate color on modern displays; always keep an sRGB fallback.
-- **Modern CSS color:** derive scales and themes from few base values via `color-mix()`, relative color syntax, and `light-dark()` (auto light/dark theming).
-- **APCA contrast (WCAG 3 draft):** for perceptually accurate legibility beyond the flat 4.5:1 of WCAG 2 — especially for large/thin type and dark mode. Keep 4.5:1 (WCAG AA) as the hard minimum, use APCA to fine-tune.
-
-```css
-:root {
-  /* even, perceptual ramp */
-  --color-primary-300: oklch(0.62 0.17 264);
-  --color-primary-400: oklch(0.52 0.17 264);
-}
-```
+## 5. Dark/Light Theming & Contrast Fine-Tuning
+Keep your existing Dark/Light CSS token system consistent across surfaces and states:
+- **Semantic Tokens:** Map surface, ink, border, and accent roles to CSS custom properties so Light and Dark modes stay clean and maintainable without rewriting color spaces.
+- **Contrast Verification:** Keep **4.5:1 (WCAG AA)** as the hard minimum for body text (and **3:1** for UI components/large text); optionally use APCA to fine-tune legibility on thin display type and dark surfaces.
 
 
 ================================================================================
@@ -2217,7 +2207,7 @@ FILE: GUIDES/EXTENDED/ANALYTICS.md
 
 **Ersetze `G-XXXXXXXXXX` mit deiner GA4 Property ID**
 
-### Im CD-Manual dokumentieren
+### Im CLAUDE.md / COMPONENTS.md dokumentieren
 ```
 - Kategorie: Analytics
 - GA4 Property ID: G-XXXXXXXXXX
@@ -2616,7 +2606,7 @@ app.post('/webhooks/stripe', (req, res) => {
 - [ ] CORS/CSP konfiguriert?
 - [ ] Fallback falls API down?
 - [ ] Webhooks getestet (falls relevant)?
-- [ ] Dokumentiert im CD-Manual?
+- [ ] Dokumentiert im CLAUDE.md / COMPONENTS.md?
 - [ ] Monitoring/Alerts eingebaut?
 
 ---
@@ -2744,7 +2734,7 @@ transform: rotate(45deg);
 
 ## Dokumentation
 
-**Im CD-Manual dokumentieren:**
+**Im CLAUDE.md / COMPONENTS.md dokumentieren:**
 - Min. Browser Versions
 - Polyfills/Fallbacks
 - Feature-Kompatibilität
@@ -3218,7 +3208,7 @@ git commit -m "Add: Dark mode toggle
 
 - Added CSS variables for dark theme
 - Implemented localStorage persistence
-- Updated CD-Manual"
+- Updated CLAUDE.md / COMPONENTS.md"
 ```
 
 ---
@@ -3335,7 +3325,7 @@ npm run build  # Siehe Fehlermeldungen
 
 - Lese QUICK_START.md regelmäßig (Workflows ändern sich)
 - Frag Agent wenn etwas unklar ist
-- Dokumentiere Änderungen ins CD-Manual
+- Dokumentiere Änderungen ins CLAUDE.md / COMPONENTS.md
 - Teste lokal vor Deploy!
 
 ---
@@ -3350,7 +3340,7 @@ npm run build  # Siehe Fehlermeldungen
 - [ ] `http://localhost:3000` erreichbar?
 - [ ] QUICK_START.md gelesen?
 - [ ] DESIGN_SYSTEM.md gelesen?
-- [ ] cd-manual/index.html geöffnet?
+- [ ] CLAUDE.md / COMPONENTS.md geöffnet?
 - [ ] Erste kleine Änderung lokal gemacht?
 - [ ] Commit & Push durchgeführt?
 
@@ -3576,7 +3566,7 @@ if (!navigator.geolocation) {
 ## Post-Error Checklist
 
 Nach jedem Error:
-- [ ] Fehler dokumentiert (in CD-Manual)?
+- [ ] Fehler dokumentiert (in CLAUDE.md / COMPONENTS.md)?
 - [ ] Ursache analysiert?
 - [ ] Fix implementiert?
 - [ ] Re-deployed & getestet?
@@ -3798,14 +3788,12 @@ Verbindliche Stack-Entscheidungen fuer Webprojekte. Basiert auf Performance, DSG
 ## Stack-Entscheidung: Schnell-Referenz
 
 ```
-Landing Page (Standard):     Plain HTML + CSS + GSAP
-Landing Page (mehrere Seiten): Astro + CSS + GSAP
-Mit Kundenredaktion:         Astro + Sanity CMS
-Web-App-Features:            SvelteKit
-Wenn Kunde React fordert:    Next.js (nur dann)
+SaaS / PWA / Web-App:        React / Vite / Next.js / SvelteKit + Tailwind oder CSS Tokens
+Content / Marketing-Sites:   Astro / Next.js / Plain HTML + CSS Tokens
+Mit Kundenredaktion:         Headless CMS (z. B. Sanity)
 ```
 
-**Regel:** Nimm das einfachste Tool das die Anforderungen erfuellt. Nicht das modernste.
+**Regel:** Nimm das Tool, das zum Projekttyp passt (z. B. React + Tailwind für SaaS/PWAs, Astro/HTML für schlanke Marketing-Sites). Entscheidend sind Token-Disziplin, Performance und DSGVO – nicht das Framework.
 
 ---
 
@@ -3885,56 +3873,19 @@ Astro Landing Page:        0 KB JS (reines HTML/CSS)
 
 ---
 
-## Animations-Stack: GSAP + ScrollTrigger
+## Animations-Stack: CSS Transitions, Motion-Tokens & Framework-Tools
 
-### Warum GSAP
-- Industriestandard fuer Web-Animationen
-- Praezise Timeline-Kontrolle
-- Performant (requestAnimationFrame-basiert)
-- Funktioniert mit jedem Framework oder plain HTML
-
-### GSAP Module
-
-| Modul | Lizenz | Verwendung |
-|---|---|---|
-| GSAP Core | Free | Basis-Animationen, Timelines, Easings |
-| ScrollTrigger | Free | Scroll-basierte Trigger, Pinning, Scrubbing |
-| SplitText | Club (99$/Jahr) | Text-Animationen Zeile/Buchstabe |
-| Draggable | Free | Drag-Interaktionen |
-
-### Pflicht-Animationen
-
-**Hero-Animation (jede Seite):**
-- Paragraph-Reveal: Ueberschrift + Text kommen nacheinander von unten
-- Easing: `cubic-bezier(0.22, 1, 0.36, 1)`
-- Optional: leichter Parallax auf Hero-Bild
-
-**Reveal-System (jede Seite):**
-```js
-gsap.from(".reveal", {
-  y: 40,
-  opacity: 0,
-  duration: 0.8,
-  ease: "power3.out",
-  stagger: 0.1,
-  scrollTrigger: { trigger: ".reveal", start: "top 85%" }
-});
-```
-
-**Micro-Interactions (immer):**
-- Button Hover: 120ms, ease-out
-- Card Hover: translateY(-4px) + Shadow
-- Formular-Feedback: Shake bei Fehler, Checkmark bei Erfolg
+Nutze für UI-Motion primär CSS-Transitions über das zentrale Token-System (`GUIDES/03_EXECUTION/motion_interaction.md`, `transitions.dev` Free Tier) sowie bei Bedarf das passende Animations-Tool deines Stacks (z. B. Framer Motion in React-Apps oder Web Animations API).
 
 ### Dauer-Referenz
 
 | Element | Dauer | Easing |
 |---|---|---|
-| Button Hover | 120ms | ease-out |
-| Modal oeffnen | 300ms | spring |
-| Modal schliessen | 200ms | ease-in |
-| Scroll-Reveal | 600–800ms | power3.out |
-| Seitenwechsel | 500ms | ease-in-out |
+| Button Hover | 120–150ms | `var(--ease-smooth-out)` |
+| Modal oeffnen | 250ms | `var(--ease-smooth-out)` |
+| Modal schliessen | 150ms | `var(--ease-smooth-out)` |
+| Scroll-Reveal | 400–600ms | `var(--ease-smooth-out)` |
+| Seitenwechsel | 300–500ms | `var(--ease-smooth-out)` |
 
 ### Niemals
 - `transition: all` – immer spezifische Properties
@@ -3948,12 +3899,9 @@ gsap.from(".reveal", {
 
 | Tool | Problem |
 |---|---|
-| **React/Next.js fuer Landing Pages** | JS-Bundle zu gross, LCP leidet, Overkill |
-| **Framer Motion** | React-abhaengig, unnoetig fuer statische Sites |
 | **AOS / Animate.css** | Zu generisch, kaum Kontrolle, KI-Slop-Feeling |
-| **Lottie** | Grosse Dateien, Performance-Problem auf Mobile |
-| **WordPress** | Template-Fabrik, Sicherheitsrisiko, Performance-Probleme |
-| **Tailwind in Produktion** | Kein echtes Token-System, Utility-Class-Chaos, schlechte Wartbarkeit |
+| **Lottie (unkomprimiert)** | Grosse Dateien, Performance-Problem auf Mobile |
+| **WordPress (Template-Fabrik)** | Sicherheitsrisiko, Plugin-Bloat, Performance-Probleme |
 | **jQuery** | Ueberholt, unnoetig, Bloat |
 | **Bootstrap** | Generisches Aussehen, schwer zu ueberschreiben |
 
@@ -4029,16 +3977,16 @@ Langfristig (4+ Jahre):
 ## Vollstaendiger Default-Stack
 
 ```
-Framework:    Astro (ab 3 Seiten) / Plain HTML (darunter)
-CSS:          Custom Properties (Tokens), kein Tailwind
-JS:           Vanilla ES6+, Alpine.js fuer kleine Interaktivitaet
-Animationen:  GSAP + ScrollTrigger
+Framework:    Projektabhaengig (React/Vite/Next.js/SvelteKit fuer Apps/PWAs; Astro/HTML fuer Content-Sites)
+CSS:          Custom Properties (Tokens) – pur oder gemappt in Tailwind
+JS / TS:      TypeScript / ES6+
+Animationen:  CSS Transitions + Motion-Tokens (transitions.dev Free Tier) / stack-passende Motion-Lib
 Icons:        Inline SVG (Lucide / Phosphor – MIT-Lizenz)
 Fonts:        Self-hosted WOFF2 (kein Google Fonts CDN)
 Bilder:       WebP, <200KB Desktop, <picture> fuer Responsive
-CMS:          Sanity (wenn Kundenredaktion gewuenscht)
-Build:        Vite (in Astro integriert)
-Hosting:      Vercel / Netlify / Hetzner VPS
+CMS:          Headless CMS (z. B. Sanity) wenn Kundenredaktion gewuenscht
+Build:        Vite
+Hosting:      Vercel / Netlify / GitHub Pages / Hetzner VPS
 ```
 
 ---
@@ -4093,9 +4041,9 @@ Dieses Repository ist der **zentrale Wissens-Hub** für alle Webprojekte. Es ent
 ### Der Workflow-Prozess
 
 ```
-1. PROJEKT_BRIEF.md ausfüllen (Analyse vor Code)
-2. Design-Tokens ableiten (keine Magic Numbers)
-3. Sektionen-Reihenfolge bestätigen (kein Code ohne Freigabe)
+1. Projektkontext prüfen (CLAUDE.md / COMPONENTS.md / Anforderungen)
+2. Design-Tokens nutzen oder ableiten (keine Magic Numbers)
+3. Struktur & Sektionen abstimmen
 4. Bauen (iterativ, mit Validator-Loop)
 5. QA + Deploy (Checkliste abarbeiten)
 ```
@@ -4119,7 +4067,6 @@ Dieses Repository ist der **zentrale Wissens-Hub** für alle Webprojekte. Es ent
 | `GUIDES/03_EXECUTION/technical/` | Technische Guides (SEO, Legal, Security, QA, Deploy, Forms, Automation) |
 | `GUIDES/KERN/STYLE.md` | Code-Stil-Konventionen |
 | `GUIDES/KERN/RULES.md` | Verbindliche Agenten-Regeln |
-| `GUIDES/KERN/PROJEKT_BRIEF.md` | Template für das Projektbriefing |
 | `CHECKLISTS/` | Schnell-Referenzen pro Workflow |
 
 ---
@@ -4127,11 +4074,10 @@ Dieses Repository ist der **zentrale Wissens-Hub** für alle Webprojekte. Es ent
 ## Technischer Stack – Defaults
 
 ```
-HTML/CSS/JS:    Vanilla-first. Kein Framework-Overhead für einfache Sites.
-CSS:            Custom Properties (Tokens), kein Tailwind in Produktion (außer User wünscht es)
-JS:             Vanilla ES6+. Kein jQuery. Alpine.js erlaubt für kleine Interaktivität.
-Framework:      Astro (Static), Next.js (wenn SSR nötig)
-Build:          Vite oder Parcel (kein Webpack außer Zwang)
+Framework:      Projektabhängig (React/Vite/Next.js/SvelteKit für SaaS/PWAs; Astro/HTML für Content-Sites)
+CSS:            Custom Properties (Tokens) – pur oder gemappt in Tailwind
+JS / TS:        TypeScript / ES6+. Kein jQuery.
+Build:          Vite
 Icons:          Inline SVG (Heroicons, Lucide, Phosphor – MIT-Lizenz)
 Fonts:          Self-hosted WOFF2
 Bilder:         WebP, <200KB Desktop
@@ -4142,7 +4088,6 @@ Bilder:         WebP, <200KB Desktop
 ## Was dieser Agent NICHT tut
 
 - Keine Entscheidungen ohne Kontext treffen.
-- Keinen Code schreiben, bevor der Projektbrief ausgefüllt ist.
 - Keine externen CDN-Requests ohne DSGVO-Prüfung einbauen.
 - Keine Magic Numbers – alles aus dem Token-System.
 
@@ -4197,7 +4142,7 @@ FILE: GUIDES/KERN/design-tokens-mini.md
 ```css
 --color-primary-100: hsl(H, S%, 95%);
 --color-primary-200: hsl(H, S%, 85%);
---color-primary-300: hsl(H, S%, 60%);  /* BASE – aus PROJEKT_BRIEF */
+--color-primary-300: hsl(H, S%, 60%);  /* BASE – Brand Primary */
 --color-primary-400: hsl(H, S%, 45%);
 --color-primary-500: hsl(H, S%, 30%);
 --color-primary-600: hsl(H, S%, 20%);
@@ -4307,192 +4252,6 @@ FILE: GUIDES/KERN/design-tokens-mini.md
 
 
 ================================================================================
-FILE: GUIDES/KERN/PROJEKT_BRIEF.md
-================================================================================
-
-# Projekt-Brief – Website Rebuild Workflow
-
-Dieser Guide regelt den Prozess, wenn eine bestehende Website neu gebaut werden soll.
-**Der Agent füllt diesen Brief aus, bevor er einen einzigen Guide liest oder Code schreibt.**
-
-> **TL;DR**
-> - Phase 0 zuerst: alte Website analysieren → Zielgruppe ableiten → Entscheidungen dokumentieren
-> - Danach: Token-Mapping, Sektionen bestätigen lassen, dann erst Code
-> - Projekt schlägt Generic-Guide – Zielgruppe entscheidet, nicht das Template
-> - Anschließend PLAN.md aus `TEMPLATES/` auswählen und anpassen
-
----
-
-## Warum dieser Brief zuerst?
-
-Generische Design-Regeln (Token-System, Grid, Komponenten) sind Werkzeuge – kein Ziel.
-Ohne Projekt-Brief konkurrieren sie mit dem, was die alte Website zeigt und was die Zielgruppe braucht.
-Erst wenn dieser Brief vollständig ist, ist klar, welche Regeln gelten und welche angepasst werden.
-
----
-
-## Phase 0: Brief ausfüllen (vor allem anderen)
-
-### 0.1 – Alte Website analysieren
-
-Agent untersucht die alte Website und dokumentiert:
-
-```
-ALTE WEBSITE
-─────────────────────────────────────────────
-URL / Dateipfad:
-Primäre Schwächen:
-  - [ ] Kein klarer CTA
-  - [ ] Veraltetes Layout
-  - [ ] Schlechte Mobile-Darstellung
-  - [ ] Unklare Zielgruppenansprache
-  - [ ] Zu langsam (Performance)
-  - [ ] Sonstiges: ___
-
-Was funktioniert / behalten:
-  - Farbe/Branding:
-  - Vertrauenselemente (Logos, Zertifikate, Testimonials):
-  - Inhalte die gut performen:
-
-Vorhandene Farbcodes:
-  Primär:    #______
-  Sekundär:  #______
-  Hintergrund: #______
-```
-
-### 0.2 – Zielgruppe ableiten
-
-Agent analysiert oder fragt nach Zielgruppe und dokumentiert:
-
-```
-ZIELGRUPPE
-─────────────────────────────────────────────
-Persona (kurz):
-Alter / technische Affinität:
-Entscheidungstreiber (sortiert nach Priorität):
-  1.
-  2.
-  3.
-Primäres Gerät: [ ] Desktop  [ ] Mobile  [ ] Beides
-Sprache / Ton der Ansprache: [ ] Sachlich  [ ] Emotional  [ ] Premium  [ ] Locker
-Größter Einwand vor dem Kauf/Kontakt:
-```
-
-### 0.3 – Design-Entscheidungen ableiten
-
-Drei Felder – mehr nicht. Alles andere ergibt sich aus dem Projekt-Typ-Bundle oder ist Standard.
-
-```
-DESIGN-ENTSCHEIDUNGEN
-─────────────────────────────────────────────
-Projekt-Typ:
-  [ ] local-service   [ ] portfolio   [ ] ecommerce   [ ] saas   [ ] corporate
-
-TON (leer = "Klar, authentisch, aktiv"):
-  ________________________________  Grund: ________________________________
-
-PRIMÄRFARBE (leer = aus Kontext ableiten):
-  #______  Grund: ________________________________
-
-MOTION (leer = Standard):
-  [ ] Standard (Parallax + Reveal)  [ ] Subtil (kein Parallax)  [ ] Keine
-
-ABOVE-THE-FOLD-ZIEL:   ________________________________
-PRIMÄRER CTA:          ________________________________  →  ________________________________
-VERTRAUENSELEMENTE:    1. ________  2. ________  3. ________
-
-SEKTIONEN:  1. Hero  2.________  3.________  4.________  5.________
-```
-
-**Regel:** Accessibility / Security / Legal nie überschreibbar. Alles andere mit Begründung änderbar.
-
-### 0.4 – Guides automatisch auswählen
-
-Projekt-Typ aus 0.3 → Bundle aus `guides-index.json` `project-types` laden. Dann ergänzen:
-
-```
-GUIDES FÜR DIESES PROJEKT
-─────────────────────────────────────────────
-Bundle (Projekt-Typ):   _______________ (aus guides-index.json)
-Enthält automatisch:    _______________
-
-Zusätzlich laden:
-[ ] tone_of_voice.md        – wenn Texte miterstellt werden
-[ ] components.md           – wenn Video/Bild-Optimierung nötig
-[ ] qa_testing.md           – bei erhöhter A11y-Anforderung
-[ ] Sonstiges: ___
-```
-
-**Alle anderen Guides werden nicht geladen** – sie stehen bei Bedarf zur Verfügung, belasten aber nicht den Kontext.
-
----
-
-## Phase 1: Token-Mapping (alte Website → neues System)
-
-Vor dem Coding werden die Werte aus 0.3 direkt in CSS-Token übertragen:
-
-```css
-:root {
-  /* Abgeleitet aus Zielgruppenanalyse, nicht aus Standard-Template */
-  --color-primary-300: /* Primärfarbe aus 0.3 */;
-
-  /* Aus alter Website übernommen / angepasst */
-  --color-brand-trust: /* Vertrauensfarbe, wenn vorhanden */;
-
-  /* Spacing & Radius nach Design System – keine Anpassung nötig */
-  --space-300: 16px;
-  --radius-squircle: 28%;
-}
-```
-
-Erst wenn das Token-Mapping dokumentiert ist, beginnt der erste HTML/CSS-Block.
-
----
-
-## Phase 2: Sektionen-Reihenfolge bestätigen
-
-Agent legt Sektionen-Reihenfolge aus 0.3 vor und wartet auf Bestätigung:
-
-```
-Geplante Sektionen:
-1. Hero – [CTA-Text] → [Ziel]
-2. Problem / Schmerz der Zielgruppe
-3. Lösung / Leistungen
-4. Vertrauen (Logos, Testimonials)
-5. CTA / Kontakt
-
-Bestätigung abwarten bevor mit Coding begonnen wird.
-```
-
----
-
-## Regeln für den gesamten Rebuild-Prozess
-
-1. **Brief vor Code.** Kein HTML ohne ausgefüllte Phase 0.
-2. **Projekt schlägt Guide.** Wenn die Zielgruppe sachliche Ansprache braucht, gilt das – auch wenn ein Generic-Template etwas anderes zeigt.
-3. **Minimal-Guides.** Nur die in 0.4 markierten Guides werden aktiv gelesen.
-4. **Token-Mapping dokumentieren.** Jede Farbentscheidung braucht eine Begründung aus 0.1 or 0.2.
-5. **Sektionen bestätigen lassen.** Reihenfolge vor dem Coding freigeben lassen.
-6. **Keine parallelen Entscheidungen.** Entweder altes Design weiterverwenden oder neu ableiten – nicht beides gleichzeitig.
-
----
-
-## Verbindung zur Automation
-
-Dieser Brief ist die Pflichtbasis für jeden automatisierten Build. Nach Phase 2 (Sektionen bestätigt) wird aus dem Brief direkt der **PLAN.md** generiert:
-
-- Jede Section aus 0.3 → ein Step im PLAN.md
-- Token-Mapping aus Phase 1 → Step 1 im PLAN.md
-- Relevante Guides aus 0.4 → werden pro Step geladen, nicht alle auf einmal
-
-→ Wie PLAN.md strukturiert sein muss: **[automation.md](../03_EXECUTION/technical/automation.md)**
-
----
-
-*Website Guide – Stand Mai 2026*
-
-
-================================================================================
 FILE: GUIDES/KERN/RULES.md
 ================================================================================
 
@@ -4585,7 +4344,7 @@ Jede Liste, jeder Grid, jedes Dashboard braucht:
 
 ### 9. Dokumentation bleibt aktuell
 
-Wenn eine Design-Entscheidung getroffen wird (neue Farbe, neuer Font, neue Sektion) → CD-Manual aktualisieren.
+Wenn eine Design-Entscheidung getroffen wird (neue Farbe, neuer Font, neue Komponente) → `CLAUDE.md` / `COMPONENTS.md` aktualisieren.
 
 Nicht: "ich mach das spaeter". Sofort.
 
@@ -4617,7 +4376,7 @@ Wenn Regeln in Konflikt stehen, gilt:
 
 ```
 1. Explizite User-Anweisung (hoechste Prioritaet)
-2. PROJEKT_BRIEF.md (projektspezifische Entscheidungen)
+2. Projekt-Doku (CLAUDE.md / COMPONENTS.md)
 3. Diese RULES.md
 4. DESIGN_SYSTEM.md
 5. STYLE.md
@@ -4871,7 +4630,7 @@ project/
 feat: Hero-Section mit Paragraph-Reveal hinzugefuegt
 fix: Mobile Navigation Overflow behoben
 style: Spacing-Token in Card-Komponente vereinheitlicht
-docs: CD-Manual mit Primärfarbe aktualisiert
+docs: COMPONENTS.md mit Primärfarbe aktualisiert
 perf: Hero-Video auf 1.8MB komprimiert
 ```
 

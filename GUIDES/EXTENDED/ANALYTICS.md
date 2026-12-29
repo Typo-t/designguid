@@ -18,7 +18,7 @@
 
 **Ersetze `G-XXXXXXXXXX` mit deiner GA4 Property ID**
 
-### Im CD-Manual dokumentieren
+### Im CLAUDE.md / COMPONENTS.md dokumentieren
 ```
 - Kategorie: Analytics
 - GA4 Property ID: G-XXXXXXXXXX
