@@ -204,15 +204,19 @@ export function buildDefs(c: DefContext): Record<string, GlyphDef> {
     const X = (u: number) => a + u * (W - 2 * a);
     const Y = (u: number) => b - ov + u * (H + 2 * ov - 2 * b);
     const P = (u: number, v: number): V => [X(u), Y(v)];
+    const dx = X(0.97) - X(0.03);
+    const dy = (Y(0.26) - Y(0.74)) * 0.72;
+    const len = Math.hypot(dx, dy) || 1;
+    const spineTan: V = [dx / len, dy / len];
     return pb().herm([
-      [P(0.97, 0.78), [-0.45, 0.89]],
+      [P(0.96, 0.79), [-0.42, 0.91]],
       [P(0.5, 1), [-1, 0]],
-      [P(0.03, 0.74), [0, -1]],
-      [P(0.5, 0.5), [0.894, -0.447]],
-      [P(0.97, 0.26), [0, -1]],
+      [P(0.04, 0.74), [0, -1]],
+      [P(0.5, 0.51), spineTan],
+      [P(0.96, 0.26), [0, -1]],
       [P(0.5, 0), [-1, 0]],
-      [P(0.03, 0.22), [-0.3, 0.95]]
-    ], 0.42).stroke();
+      [P(0.04, 0.21), [-0.34, 0.94]]
+    ], 0.35).stroke();
   };
   { const W = capW(0.6); def('S', ['r', 'r'], [sShape(W, cap)], W); }
 
