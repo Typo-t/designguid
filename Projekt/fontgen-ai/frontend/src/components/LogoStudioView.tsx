@@ -797,6 +797,13 @@ export function LogoStudioView({
     pasteCountRef.current = 0;
   }, [selectedShapes]);
 
+  const cutSelected = useCallback(() => {
+    if (selectedShapes.length === 0) return;
+    copySelected();
+    pasteCountRef.current = -1;
+    deleteShapes(selectedIds);
+  }, [copySelected, deleteShapes, selectedIds, selectedShapes.length]);
+
   const pasteCopiedShapes = useCallback(() => {
     const src = copiedShapesRef.current;
     if (src.length === 0) return false;
@@ -903,6 +910,14 @@ export function LogoStudioView({
           return;
         }
       }
+      if (mod && key === 'x' && selectedShapes.length > 0) {
+        const selText = window.getSelection?.()?.toString();
+        if (!selText) {
+          e.preventDefault();
+          cutSelected();
+          return;
+        }
+      }
       if (mod && key === 'd' && selectedShapes.length > 0) {
         e.preventDefault();
         duplicateSelected();
@@ -980,7 +995,7 @@ export function LogoStudioView({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('paste', onPaste);
     };
-  }, [compiled.pathD, copySelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected]);
+  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected]);
 
   // Pointer coordinate mapping
   const clientToSvg = useCallback((clientX: number, clientY: number): [number, number] => {

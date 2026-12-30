@@ -21,6 +21,7 @@ import {
   compileLogo,
 } from '../lib/logoEngine';
 import { downloadFont } from '../services/api';
+import { ContrastColorPicker } from './ContrastColorPicker';
 import {
   AlertIcon,
   ArchiveIcon,
@@ -673,11 +674,16 @@ export function BrandKitView({
     }
   };
 
-  const colorFields: { key: keyof BrandColors; label: string }[] = [
-    { key: 'primary', label: 'Primary' },
-    { key: 'accent', label: 'Accent' },
-    { key: 'surface', label: 'Light Surface' },
-    { key: 'ink', label: 'Dark Ink' },
+  const colorFields: {
+    key: keyof BrandColors;
+    label: string;
+    againstColor: string;
+    againstLabel: string;
+  }[] = [
+    { key: 'primary', label: 'Primary', againstColor: '#ffffff', againstLabel: 'White text' },
+    { key: 'accent', label: 'Accent', againstColor: '#ffffff', againstLabel: 'White text' },
+    { key: 'surface', label: 'Light Surface', againstColor: colors.ink, againstLabel: 'Dark Ink' },
+    { key: 'ink', label: 'Dark Ink', againstColor: colors.surface, againstLabel: 'Light Surface' },
   ];
 
   return (
@@ -1044,7 +1050,7 @@ export function BrandKitView({
 
                 {/* 4 Color Pickers */}
                 <div className="grid grid-cols-2 gap-2.5">
-                  {colorFields.map(({ key, label }) => (
+                  {colorFields.map(({ key, label, againstColor, againstLabel }) => (
                     <div
                       key={key}
                       className="rounded-md border border-neutral-200 bg-surface-subtle p-2 space-y-1.5"
@@ -1056,13 +1062,13 @@ export function BrandKitView({
                         {label}
                       </label>
                       <div className="flex items-center gap-1.5">
-                        <input
+                        <ContrastColorPicker
                           id={`brandkit-color-${key}`}
-                          type="color"
+                          label={label}
                           value={normalizeHexInput(colors[key], '#18181b')}
-                          onChange={(e) => updateColor(key, e.target.value)}
-                          aria-label={`${label} color picker`}
-                          className="w-9 h-9 rounded-md border border-neutral-300 bg-surface p-0.5 cursor-pointer shrink-0"
+                          againstColor={againstColor}
+                          againstLabel={againstLabel}
+                          onChange={(hex) => updateColor(key, hex)}
                         />
                         <input
                           type="text"
