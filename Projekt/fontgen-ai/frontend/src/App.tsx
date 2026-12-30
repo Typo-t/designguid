@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ApiKeyInput, ApiKeySubmit } from './components/ApiKeyInput';
 import { PreviewCard } from './components/PreviewCard';
@@ -7,7 +7,6 @@ import { PresetPicker } from './components/PresetPicker';
 import { AiChat, ChatEntry } from './components/AiChat';
 import { TuneControls } from './components/TuneControls';
 import { GlyphEditor } from './components/GlyphEditor';
-import { Disclosure } from './components/Disclosure';
 import { SaveDialog } from './components/SaveDialog';
 import { LibraryView } from './components/LibraryView';
 import { KnowledgeMapView } from './components/KnowledgeMapView';
@@ -54,6 +53,7 @@ const TYPE_STORE = 'fontgen_api_type';
 const MODEL_STORE = 'fontgen_api_model';
 
 type View = 'knowledge' | 'studio' | 'logo' | 'brand' | 'library';
+type StudioTab = 'presets' | 'tune' | 'ai' | 'glyphs';
 
 function getViewFromHash(): View {
   if (typeof window === 'undefined') return 'knowledge';
@@ -70,29 +70,6 @@ interface RenderState {
   paramsUrl: string;
   glyphs: GlyphInfo[];
   qaStatus: QAStatus;
-}
-
-function Step({ n, title, hint, children }: { n: number; title: string; hint?: string; children: ReactNode }) {
-  return (
-    <section
-      className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-5 space-y-4"
-      aria-label={title}
-    >
-      <div className="flex items-start gap-3">
-        <span
-          className="shrink-0 w-7 h-7 rounded-full bg-neutral-900 text-neutral-50 text-xs font-bold flex items-center justify-center tracking-tight"
-          aria-hidden="true"
-        >
-          {n}
-        </span>
-        <div className="min-w-0">
-          <h2 className="text-base font-bold text-neutral-900 leading-tight tracking-tight">{title}</h2>
-          {hint && <p className="text-xs text-neutral-500 mt-0.5 leading-snug">{hint}</p>}
-        </div>
-      </div>
-      {children}
-    </section>
-  );
 }
 
 export function App() {
@@ -130,6 +107,29 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
   const [returnToBrandKit, setReturnToBrandKit] = useState<'logo' | 'studio' | null>(null);
   const [confirmReq, setConfirmReq] = useState<Omit<ConfirmDialogProps, 'onCancel'> | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const [studioTab, setStudioTab] = useState<StudioTab>('presets');
+  const toolsMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!toolsMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
+        setToolsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setToolsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [toolsMenuOpen]);
 
   const switchView = useCallback((next: View) => {
     setView(next);
@@ -489,7 +489,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
   const aiError = chatMutation.error instanceof Error ? `${chatMutation.error.message}. Check your key, model name and spending limit.` : null;
 
   const navTabClass = (v: View) =>
-    `t-press flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1 sm:px-4 min-h-[48px] rounded-md text-xs sm:text-sm font-medium transition-colors ${
+    `t-press flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-0.5 sm:px-4 min-h-[48px] rounded-md text-[11px] sm:text-sm font-medium transition-colors min-w-0 ${
       view === v
         ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
         : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
@@ -588,61 +588,172 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
           </nav>
 
           <div className="order-2 lg:order-3 flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => setCameraActive((prev) => !prev)}
-              aria-pressed={cameraActive}
-              aria-label={cameraActive ? 'Stop camera gesture control' : 'Start camera gesture control'}
-              title="Toggle 100% local camera gesture control"
-              className={`t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-[48px] sm:min-h-[48px] rounded-md border transition-colors ${
-                cameraActive
-                  ? 'bg-primary-600 hover:bg-primary-700 border-primary-600 text-white shadow-elevation-1'
-                  : 'border-neutral-200 bg-surface hover:bg-neutral-100 hover:border-neutral-300 text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              {cameraActive ? <CameraOffIcon className="w-4 h-4" /> : <CameraIcon className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={apiKey ? forgetKey : () => setKeyDialog(true)}
-              className={`t-press inline-flex items-center gap-2 px-3 sm:px-3.5 min-h-[44px] sm:min-h-[48px] rounded-md border text-xs font-medium transition-colors ${
-                apiKey
-                  ? 'border-neutral-200 bg-surface-subtle text-neutral-700 hover:border-neutral-300 hover:bg-neutral-100'
-                  : 'border-neutral-300 bg-surface text-neutral-900 hover:border-neutral-400 hover:bg-neutral-50'
-              }`}
-              title={apiKey ? 'Remove the saved key from this browser' : 'Connect your own AI key'}
-              aria-label={apiKey ? undefined : 'Connect AI'}
-            >
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${apiKey ? 'bg-emerald-600' : 'bg-amber-500'}`}
-                aria-hidden="true"
-              />
-              <span className="sm:hidden">{apiKey ? 'AI on' : 'AI'}</span>
-              <span className="hidden sm:inline">{apiKey ? `${API_PROVIDERS[apiType].label} · Disconnect` : 'Connect AI'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShortcutsOpen((prev) => !prev)}
-              aria-pressed={shortcutsOpen}
-              title="Keyboard shortcuts (?)"
-              aria-label="Keyboard shortcuts"
-              className={`t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-[48px] sm:min-h-[48px] rounded-md border text-sm font-mono font-semibold transition-colors ${
-                shortcutsOpen
-                  ? 'bg-neutral-900 border-neutral-900 text-neutral-50 shadow-elevation-1'
-                  : 'border-neutral-200 bg-surface hover:bg-neutral-100 hover:border-neutral-300 text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              ?
-            </button>
-            <button
-              type="button"
-              onClick={onLock}
-              title="Lock workspace"
-              aria-label="Lock workspace"
-              className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-[48px] sm:min-h-[48px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 hover:border-neutral-300 text-neutral-600 hover:text-neutral-900 transition-colors"
-            >
-              <LockIcon className="w-4 h-4" />
-            </button>
+            {cameraActive && (
+              <button
+                type="button"
+                onClick={() => setCameraActive(false)}
+                aria-label="Stop camera gesture control"
+                title="Stop camera gesture control"
+                className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-pill bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-elevation-1 transition-colors shrink-0"
+              >
+                <CameraOffIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>Stop Cam</span>
+              </button>
+            )}
+
+            <div className="relative" ref={toolsMenuRef}>
+              <button
+                type="button"
+                onClick={() => setToolsMenuOpen((prev) => !prev)}
+                aria-expanded={toolsMenuOpen}
+                aria-haspopup="menu"
+                aria-label="Workspace tools menu"
+                title="Workspace tools, AI connection & shortcuts"
+                className={`t-press relative inline-flex items-center justify-center gap-2 px-3 min-w-[44px] min-h-[44px] rounded-md border text-xs font-medium transition-colors ${
+                  toolsMenuOpen
+                    ? 'bg-neutral-900 border-neutral-900 text-neutral-50 shadow-elevation-1'
+                    : 'border-neutral-200 bg-surface hover:bg-neutral-100 hover:border-neutral-300 text-neutral-700 hover:text-neutral-900'
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-4 h-4 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.75}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 7h16" />
+                  <path d="M4 12h16" />
+                  <path d="M4 17h16" />
+                </svg>
+                <span className="hidden sm:inline">Tools</span>
+                {(cameraActive || apiKey) && (
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      cameraActive ? 'bg-primary-600 animate-pulse' : 'bg-emerald-600'
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+
+              {toolsMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Workspace tools"
+                  className="t-dropdown absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] bg-surface border border-neutral-200 rounded-lg shadow-elevation-3 p-2 z-40 space-y-1"
+                >
+                  {apiKey ? (
+                    <div className="px-2.5 py-2 rounded-md bg-surface-subtle border border-neutral-200/80 space-y-2">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0 mt-1.5" aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-neutral-900 truncate">
+                            {API_PROVIDERS[apiType].label} connected
+                          </div>
+                          <div className="text-[11px] text-neutral-500 truncate">
+                            {model || DEFAULT_MODELS[apiType]}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          forgetKey();
+                          setToolsMenuOpen(false);
+                        }}
+                        className="t-press w-full min-h-[36px] px-2.5 rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 text-xs font-medium text-neutral-700 hover:text-neutral-900 transition-colors"
+                      >
+                        Disconnect AI key
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setKeyDialog(true);
+                        setToolsMenuOpen(false);
+                      }}
+                      className="t-press w-full flex items-center gap-2.5 px-2.5 min-h-[44px] rounded-md text-left hover:bg-neutral-100 transition-colors"
+                    >
+                      <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-semibold text-neutral-900">Connect AI key</span>
+                        <span className="block text-[11px] text-neutral-500">Bring your own provider key</span>
+                      </span>
+                    </button>
+                  )}
+
+                  <div className="my-1 border-t border-neutral-200" role="separator" />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setCameraActive((prev) => !prev);
+                      setToolsMenuOpen(false);
+                    }}
+                    className="t-press w-full flex items-center justify-between gap-2 px-2.5 min-h-[44px] rounded-md text-left hover:bg-neutral-100 transition-colors"
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      {cameraActive ? (
+                        <CameraOffIcon className="w-4 h-4 shrink-0 text-primary-600" />
+                      ) : (
+                        <CameraIcon className="w-4 h-4 shrink-0 text-neutral-600" />
+                      )}
+                      <span className="min-w-0">
+                        <span className="block text-xs font-medium text-neutral-900">Camera Gesture Mode</span>
+                        <span className="block text-[11px] text-neutral-500">100% local</span>
+                      </span>
+                    </span>
+                    <span
+                      className={`shrink-0 px-2 py-0.5 rounded-pill text-[11px] font-semibold ${
+                        cameraActive
+                          ? 'bg-primary-50 text-primary-700 border border-primary-200'
+                          : 'bg-neutral-100 text-neutral-600'
+                      }`}
+                    >
+                      {cameraActive ? 'On' : 'Off'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShortcutsOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                    className="t-press w-full flex items-center justify-between gap-2 px-2.5 min-h-[44px] rounded-md text-left hover:bg-neutral-100 transition-colors"
+                  >
+                    <span className="text-xs font-medium text-neutral-900">Keyboard Shortcuts</span>
+                    <kbd className="px-1.5 py-0.5 rounded border border-neutral-200 bg-surface-subtle text-[11px] font-mono font-semibold text-neutral-600">
+                      ?
+                    </kbd>
+                  </button>
+
+                  <div className="my-1 border-t border-neutral-200" role="separator" />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      onLock();
+                    }}
+                    className="t-press w-full flex items-center gap-2.5 px-2.5 min-h-[44px] rounded-md text-left text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+                  >
+                    <LockIcon className="w-4 h-4 shrink-0" />
+                    <span className="text-xs font-medium">Lock Workspace</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -803,26 +914,26 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
 
       {view === 'studio' && (
         <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6 pb-28 lg:pb-8 grid grid-cols-1 lg:grid-cols-[1.618fr_1fr] gap-6 items-start">
-          <div className="lg:col-span-2 space-y-3 min-w-0">
-            {returnToBrandKit === 'studio' && (
-              <div className="bg-primary-50 border border-primary-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-sm font-medium text-primary-900">
-                  Editing font for Brand Kit — changes sync automatically
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReturnToBrandKit(null);
-                    switchView('brand');
-                  }}
-                  className="t-press inline-flex items-center gap-2 px-3.5 min-h-[44px] rounded-md bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold shadow-elevation-1 transition-colors"
-                >
-                  <ArrowLeftIcon className="w-4 h-4 shrink-0" />
-                  <span>Back to Brand Kit</span>
-                </button>
-              </div>
-            )}
+          {returnToBrandKit === 'studio' && (
+            <div className="lg:col-span-2 min-w-0 bg-primary-50 border border-primary-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-sm font-medium text-primary-900">
+                Editing font for Brand Kit — changes sync automatically
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setReturnToBrandKit(null);
+                  switchView('brand');
+                }}
+                className="t-press inline-flex items-center gap-2 px-3.5 min-h-[44px] rounded-md bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold shadow-elevation-1 transition-colors"
+              >
+                <ArrowLeftIcon className="w-4 h-4 shrink-0" />
+                <span>Back to Brand Kit</span>
+              </button>
+            </div>
+          )}
 
+          <div className="min-w-0 space-y-3 lg:sticky lg:top-20">
             <div className="bg-surface border border-neutral-200 rounded-lg px-3.5 py-2 shadow-elevation-1 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-2">
                 <button
@@ -862,9 +973,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                 {fontDirty ? 'Draft cached' : 'Ready'}
               </span>
             </div>
-          </div>
 
-          <div className="min-w-0 lg:sticky lg:top-20">
             <PreviewCard
               name={familyName}
               onNameChange={(nextName) => updateFont(params, nextName)}
@@ -896,33 +1005,74 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
             </PreviewCard>
           </div>
 
-          <div className="space-y-5 min-w-0">
-            <Step n={1} title="Pick a starting point" hint="Choose a foundry baseline to customize">
-              <PresetPicker current={params} onPick={pickPreset} />
-            </Step>
+          <section
+            className="min-w-0 bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 overflow-hidden"
+            aria-label="Font studio workbench"
+          >
+            <div
+              role="tablist"
+              aria-label="Font workbench panels"
+              className="grid grid-cols-4 gap-1 p-1.5 bg-surface-subtle border-b border-neutral-200"
+            >
+              {(
+                [
+                  { id: 'presets', label: 'Presets' },
+                  { id: 'tune', label: 'Tune' },
+                  { id: 'ai', label: 'AI' },
+                  { id: 'glyphs', label: 'Glyphs' },
+                ] as const
+              ).map((tab) => {
+                const active = studioTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setStudioTab(tab.id)}
+                    className={`t-press min-h-[48px] px-2 rounded-md text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      active
+                        ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
+                        : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.id === 'ai' && apiKey && (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          active ? 'bg-emerald-400' : 'bg-emerald-600'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
 
-            <Step n={2} title="Refine with AI" hint="Describe a mood or request edits to single letters">
-              <AiChat
-                entries={chat}
-                draft={draft}
-                onDraft={setDraft}
-                onSend={() => sendChat(draft)}
-                busy={chatMutation.isPending}
-                hasKey={!!apiKey}
-                providerLabel={API_PROVIDERS[apiType].label}
-                error={aiError}
-                undoId={lastApplied ? lastApplied.id : null}
-                onUndo={undoChat}
-              />
-            </Step>
+            <div className="p-5" role="tabpanel">
+              {studioTab === 'presets' && <PresetPicker current={params} onPick={pickPreset} />}
 
-            <Step n={3} title="Fine-tune & edit glyphs" hint="Adjust global metrics or sculpt individual letterforms">
-              <TuneControls params={params} onChange={(next) => updateFont(next)} />
-              <Disclosure
-                title="Edit letter shapes (advanced)"
-                hint="Inspect contours and reshape individual glyphs"
-                lazy
-              >
+              {studioTab === 'tune' && (
+                <TuneControls params={params} onChange={(next) => updateFont(next)} />
+              )}
+
+              {studioTab === 'ai' && (
+                <AiChat
+                  entries={chat}
+                  draft={draft}
+                  onDraft={setDraft}
+                  onSend={() => sendChat(draft)}
+                  busy={chatMutation.isPending}
+                  hasKey={!!apiKey}
+                  providerLabel={API_PROVIDERS[apiType].label}
+                  error={aiError}
+                  undoId={lastApplied ? lastApplied.id : null}
+                  onUndo={undoChat}
+                />
+              )}
+
+              {studioTab === 'glyphs' && (
                 <div data-glyph-editor="true">
                   <GlyphEditor
                     params={params}
@@ -931,9 +1081,9 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                     onConnect={() => setKeyDialog(true)}
                   />
                 </div>
-              </Disclosure>
-            </Step>
-          </div>
+              )}
+            </div>
+          </section>
         </main>
       )}
 

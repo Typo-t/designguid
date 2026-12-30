@@ -299,6 +299,11 @@ export function LogoStudioView({
   const [traceImage, setTraceImage] = useState<LogoTraceImage | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
+  const [inspectorTab, setInspectorTab] = useState<'design' | 'layers' | 'preview'>('design');
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [traceOpenKey, setTraceOpenKey] = useState(0);
+  const [traceDefaultOpen, setTraceDefaultOpen] = useState(false);
+
   const [hoverSnap, setHoverSnap] = useState<[number, number] | null>(null);
   const [drawDraft, setDrawDraft] = useState<DrawDraft | null>(null);
   const [draftLine, setDraftLine] = useState<[number, number][]>([]);
@@ -316,6 +321,7 @@ export function LogoStudioView({
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const templatesMenuRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragInteraction | null>(null);
   const sliderSnapshotRef = useRef<LogoDoc | null>(null);
   const lastDocKeyRef = useRef<number | undefined>(docKey);
@@ -359,6 +365,17 @@ export function LogoStudioView({
       setUseFontGenFont(true);
     }
   }, [previewFontFamily]);
+
+  useEffect(() => {
+    if (!templatesOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (templatesMenuRef.current && !templatesMenuRef.current.contains(e.target as Node)) {
+        setTemplatesOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [templatesOpen]);
 
   const compiled = useMemo(() => compileLogo(doc), [doc]);
 
@@ -468,6 +485,8 @@ export function LogoStudioView({
         rotation: 0,
         locked: false,
       });
+      setTraceDefaultOpen(true);
+      setTraceOpenKey((k) => k + 1);
     };
     reader.readAsDataURL(file);
   }, []);
@@ -819,6 +838,10 @@ export function LogoStudioView({
           target.isContentEditable);
 
       if (e.key === 'Escape') {
+        if (templatesOpen) {
+          setTemplatesOpen(false);
+          return;
+        }
         if (draftLine.length > 0) {
           setDraftLine([]);
           return;
@@ -957,7 +980,7 @@ export function LogoStudioView({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('paste', onPaste);
     };
-  }, [compiled.pathD, copySelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, tool, undo, ungroupSelected]);
+  }, [compiled.pathD, copySelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected]);
 
   // Pointer coordinate mapping
   const clientToSvg = useCallback((clientX: number, clientY: number): [number, number] => {
@@ -1713,7 +1736,7 @@ export function LogoStudioView({
     { id: 'circle', label: 'Circle', shortcut: 'C', icon: <CircleIcon className="w-4 h-4 shrink-0" /> },
     { id: 'rect', label: 'Squircle', shortcut: 'R', icon: <SquareIcon className="w-4 h-4 shrink-0" /> },
     { id: 'polygon', label: 'Polygon', shortcut: 'P', icon: <TriangleIcon className="w-4 h-4 shrink-0" /> },
-    { id: 'line', label: 'Grid Path', shortcut: 'L', icon: <PenLineIcon className="w-4 h-4 shrink-0" /> },
+    { id: 'line', label: 'Path', shortcut: 'L', icon: <PenLineIcon className="w-4 h-4 shrink-0" /> },
   ];
 
   const gridOptions: { id: LogoGridType; label: string }[] = [
@@ -1724,10 +1747,20 @@ export function LogoStudioView({
 
   const symmetryOptions: { id: SymmetryMode; label: string }[] = [
     { id: 'none', label: 'Off' },
-    { id: 'vertical', label: 'Mirror X' },
-    { id: 'horizontal', label: 'Mirror Y' },
+    { id: 'vertical', label: 'X' },
+    { id: 'horizontal', label: 'Y' },
     { id: 'quad', label: '4×' },
   ];
+
+  const handleTopTraceClick = () => {
+    setInspectorTab('design');
+    setSelectedIds([]);
+    setTraceDefaultOpen(true);
+    setTraceOpenKey((k) => k + 1);
+    if (!traceImage) {
+      fileInputRef.current?.click();
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -1754,7 +1787,6 @@ export function LogoStudioView({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1.618fr_1fr] gap-6 items-start">
       <input
         ref={fileInputRef}
         type="file"
@@ -1764,249 +1796,154 @@ export function LogoStudioView({
         aria-label="Upload background tracing image"
       />
 
-      {/* LEFT COLUMN — Interactive Grid Canvas & Controls */}
-      <section
-        className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 p-4 sm:p-5 space-y-4 min-w-0"
-        aria-label="Logo Studio Canvas"
+      {/* ZONE 1 — Slim Top Canvas Bar */}
+      <header
+        className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2"
+        aria-label="Logo Studio Header"
       >
-        {/* 1. Starter Templates Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Starter templates">
-            {LOGO_TEMPLATES.map((tpl) => {
-              const active = doc.name === tpl.doc.name && doc.shapes.length === tpl.doc.shapes.length;
-              return (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  onClick={() => loadTemplate(tpl.id)}
-                  title={tpl.description}
-                  className={`t-press px-3.5 min-h-[44px] rounded-pill text-xs font-medium border transition-colors ${
-                    active
-                      ? 'bg-neutral-900 text-neutral-50 border-neutral-900'
-                      : 'bg-surface-subtle text-neutral-700 border-neutral-200 hover:border-neutral-300 hover:bg-neutral-100'
-                  }`}
-                >
-                  {tpl.label}
-                </button>
-              );
-            })}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill border border-neutral-200 bg-surface-subtle text-xs font-medium text-neutral-700"
-              aria-live="polite"
-            >
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  isDirty ? 'bg-amber-500' : 'bg-emerald-600'
-                }`}
-                aria-hidden="true"
-              />
-              <span>{isDirty ? 'Unsaved edits · cached' : 'Saved'}</span>
-            </span>
-            <span className="text-xs text-neutral-500">
-              {doc.shapes.length} {doc.shapes.length === 1 ? 'layer' : 'layers'} · {compiled.polygonCount} contours
-            </span>
-          </div>
-        </div>
-
-        {/* 2. Primary 5-Tool Bar + Add/Cut Mode + Undo/Redo */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-neutral-200">
-          <div
-            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-md bg-neutral-100 border border-neutral-200"
-            role="toolbar"
-            aria-label="Drawing tools"
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <input
+            type="text"
+            value={wordmarkText}
+            onChange={(e) => {
+              setWordmarkEdited(true);
+              setWordmarkText(e.target.value);
+            }}
+            placeholder={doc.name}
+            aria-label="Logo name"
+            className="min-h-[44px] w-full max-w-[240px] px-2.5 rounded-md border border-transparent hover:border-neutral-200 hover:bg-surface-subtle focus:border-neutral-300 focus:bg-surface-subtle text-sm font-semibold text-neutral-900 bg-transparent transition-colors truncate"
+          />
+          <span
+            className="inline-flex items-center gap-1.5 text-xs text-neutral-500 shrink-0"
+            aria-live="polite"
+            title={isDirty ? 'Unsaved edits · cached locally' : 'Saved to library'}
           >
-            {tools.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => selectTool(t.id)}
-                aria-pressed={tool === t.id}
-                title={`${t.label} (${t.shortcut})`}
-                className={`t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md text-xs font-medium transition-colors ${
-                  tool === t.id
-                    ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
-                    : 'text-neutral-700 hover:text-neutral-900 hover:bg-neutral-200/70'
-                }`}
-              >
-                {t.icon}
-                <span>{t.label}</span>
-                <kbd
-                  className={`hidden sm:inline text-[10px] font-mono px-1 py-0.5 rounded border leading-none ${
-                    tool === t.id
-                      ? 'border-neutral-700 bg-neutral-800 text-neutral-300'
-                      : 'border-neutral-300/80 bg-surface text-neutral-500'
-                  }`}
-                >
-                  {t.shortcut}
-                </kbd>
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {/* Add / Cut / Intersect Mode */}
-            <div
-              className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1"
-              role="group"
-              aria-label="Boolean operation"
-            >
-              <button
-                type="button"
-                onClick={() => handleOpMode('add')}
-                aria-pressed={opMode === 'add'}
-                className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[48px] rounded-md text-xs font-medium transition-colors ${
-                  opMode === 'add'
-                    ? 'bg-neutral-900 text-neutral-50'
-                    : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
-                }`}
-              >
-                <PlusIcon className="w-3.5 h-3.5" />
-                <span>Add</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpMode('cut')}
-                aria-pressed={opMode === 'cut'}
-                className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[48px] rounded-md text-xs font-medium transition-colors ${
-                  opMode === 'cut'
-                    ? 'bg-primary-600 text-white'
-                    : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
-                }`}
-              >
-                <SubtractIcon className="w-3.5 h-3.5" />
-                <span>Cut</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpMode('intersect')}
-                aria-pressed={opMode === 'intersect'}
-                className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[48px] rounded-md text-xs font-medium transition-colors ${
-                  opMode === 'intersect'
-                    ? 'bg-[#0f766e] text-white'
-                    : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
-                }`}
-              >
-                <IntersectIcon className="w-3.5 h-3.5" />
-                <span>Intersect</span>
-              </button>
-            </div>
-
-            {/* Undo / Redo & Clear */}
-            <div className="inline-flex items-center gap-1">
-              <button
-                type="button"
-                onClick={undo}
-                disabled={history.past.length === 0}
-                title="Undo (Ctrl+Z)"
-                aria-label="Undo"
-                className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md border border-neutral-200 bg-surface text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 disabled:pointer-events-none"
-              >
-                <UndoIcon className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={redo}
-                disabled={history.future.length === 0}
-                title="Redo (Ctrl+Y)"
-                aria-label="Redo"
-                className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md border border-neutral-200 bg-surface text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 disabled:pointer-events-none"
-              >
-                <RedoIcon className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleClearCanvas}
-                disabled={doc.shapes.length === 0}
-                title="Clear canvas"
-                aria-label="Clear canvas"
-                className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md border border-neutral-200 bg-surface text-neutral-600 hover:text-red-700 hover:bg-red-50 hover:border-red-200 disabled:opacity-40 disabled:pointer-events-none"
-              >
-                <TrashIcon className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                isDirty ? 'bg-amber-500' : 'bg-emerald-600'
+              }`}
+              aria-hidden="true"
+            />
+            <span>{isDirty ? 'Cached' : 'Saved'}</span>
+          </span>
         </div>
 
-        {/* 3. Grid, Symmetry & Quick Trace Image Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Grid selector */}
-            <div
-              className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
-              role="group"
-              aria-label="Construction grid"
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Templates Popover */}
+          <div ref={templatesMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setTemplatesOpen((o) => !o)}
+              aria-expanded={templatesOpen}
+              aria-haspopup="menu"
+              className={`t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border text-xs font-medium transition-colors ${
+                templatesOpen
+                  ? 'border-neutral-900 bg-neutral-100 text-neutral-900'
+                  : 'border-neutral-200 bg-surface text-neutral-700 hover:bg-neutral-50 hover:border-neutral-300'
+              }`}
             >
-              <span className="px-2 text-neutral-500" aria-hidden="true">
-                <GridIcon className="w-3.5 h-3.5" />
-              </span>
-              {gridOptions.map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => commitDoc({ ...doc, grid: g.id })}
-                  aria-pressed={doc.grid === g.id}
-                  className={`t-press px-2.5 min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
-                    doc.grid === g.id
-                      ? 'bg-neutral-900 text-neutral-50'
-                      : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
-                  }`}
-                >
-                  {g.label}
-                </button>
-              ))}
-            </div>
+              <span>Templates</span>
+              <ChevronRightIcon
+                className={`w-3.5 h-3.5 text-neutral-500 transition-transform ${
+                  templatesOpen ? 'rotate-90' : ''
+                }`}
+              />
+            </button>
 
-            {/* Global Symmetry selector */}
-            <div
-              className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
-              role="group"
-              aria-label="Mirror entire canvas"
-              title="Mirror entire canvas"
-            >
-              <span
-                className="inline-flex items-center gap-1 px-2 text-xs font-medium text-neutral-500"
-                title="Mirror entire canvas"
+            {templatesOpen && (
+              <div
+                role="menu"
+                aria-label="Starter logo templates"
+                className="absolute right-0 mt-1.5 w-64 rounded-lg border border-neutral-200 bg-surface shadow-elevation-3 p-1.5 z-30 space-y-0.5"
               >
-                <SymmetryIcon className="w-3.5 h-3.5" />
-                <span>All:</span>
-              </span>
-              {symmetryOptions.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => commitDoc({ ...doc, symmetry: s.id })}
-                  aria-pressed={doc.symmetry === s.id}
-                  title={`Mirror entire canvas: ${s.label}`}
-                  className={`t-press px-2.5 min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
-                    doc.symmetry === s.id
-                      ? 'bg-neutral-900 text-neutral-50'
-                      : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
+                {LOGO_TEMPLATES.map((tpl) => {
+                  const active = doc.name === tpl.doc.name && doc.shapes.length === tpl.doc.shapes.length;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setTemplatesOpen(false);
+                        loadTemplate(tpl.id);
+                      }}
+                      className={`t-press w-full text-left px-3 py-2 min-h-[44px] rounded-md transition-colors flex items-start justify-between gap-2 ${
+                        active
+                          ? 'bg-neutral-100 text-neutral-900'
+                          : 'text-neutral-700 hover:bg-neutral-50 hover:text-neutral-900'
+                      }`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-xs font-semibold leading-snug">{tpl.label}</span>
+                        <span className="block text-[11px] text-neutral-500 leading-snug mt-0.5">
+                          {tpl.description}
+                        </span>
+                      </span>
+                      {active && <CheckIcon className="w-4 h-4 text-neutral-900 shrink-0 mt-0.5" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
+          {/* Trace Toggle */}
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className={`t-press inline-flex items-center gap-2 px-3.5 min-h-[48px] rounded-md border text-xs font-medium transition-colors ${
+            onClick={handleTopTraceClick}
+            title="Upload or configure background tracing image (or press Ctrl+V)"
+            className={`t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border text-xs font-medium transition-colors ${
               traceImage
                 ? 'border-primary-300 bg-primary-50 text-primary-800 hover:bg-primary-100'
-                : 'border-neutral-200 bg-surface-subtle text-neutral-700 hover:border-neutral-300 hover:bg-neutral-100'
+                : 'border-neutral-200 bg-surface text-neutral-700 hover:bg-neutral-50 hover:border-neutral-300'
             }`}
-            title="Upload or drop a reference image to trace (or press Ctrl+V)"
           >
             <ImageIcon className="w-4 h-4 shrink-0" />
-            <span>{traceImage ? 'Replace Trace' : 'Trace Image'}</span>
+            <span>Trace</span>
+          </button>
+
+          {/* Save */}
+          <button
+            type="button"
+            disabled={!compiled.pathD}
+            onClick={handleSaveToLibrary}
+            title="Save to Logo Library (Ctrl+S)"
+            className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-50 hover:border-neutral-300 text-xs font-medium text-neutral-900 transition-colors disabled:opacity-45 disabled:pointer-events-none"
+          >
+            {savedToLib ? (
+              <>
+                <CheckIcon className="w-4 h-4 text-emerald-700 t-success-check shrink-0" />
+                <span>Saved</span>
+              </>
+            ) : (
+              <>
+                <SaveIcon className="w-4 h-4 shrink-0" />
+                <span>Save</span>
+              </>
+            )}
+          </button>
+
+          {/* Brand Kit */}
+          <button
+            type="button"
+            disabled={!compiled.pathD || !onOpenBrandKit}
+            onClick={handleOpenBrandKit}
+            className="t-press inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-md bg-neutral-900 hover:bg-neutral-800 text-neutral-50 text-xs font-semibold transition-colors disabled:opacity-45 disabled:pointer-events-none"
+          >
+            <BrandKitIcon className="w-4 h-4 shrink-0" />
+            <span>Brand Kit &rarr;</span>
           </button>
         </div>
+      </header>
 
-        {/* 4. Interactive SVG Canvas */}
+      {/* MAIN WORKSPACE — Zone 2 (Dominant Canvas ~68%) + Zone 3 (Tabbed Inspector ~32%) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* ZONE 2 — Dominant Canvas + Floating Bottom Tool Pill */}
+      <section
+        className="lg:col-span-8 min-w-0 relative bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 p-3 sm:p-4"
+        aria-label="Logo Studio Canvas"
+      >
+        {/* Interactive SVG Canvas */}
         <div
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
@@ -2025,7 +1962,7 @@ export function LogoStudioView({
             onPointerUp={handleCanvasPointerUp}
             onPointerLeave={() => setHoverSnap(null)}
             onDoubleClick={handleCanvasDoubleClick}
-            className={`block aspect-square w-full max-h-[68svh] mx-auto select-none touch-none ${
+            className={`block aspect-square w-full max-h-[72svh] mx-auto select-none touch-none ${
               tool === 'select' ? 'cursor-default' : 'cursor-crosshair'
             }`}
             role="application"
@@ -2415,28 +2352,26 @@ export function LogoStudioView({
             )}
           </svg>
 
-          {/* Grid Path helper chip */}
-          {tool === 'line' && (
-            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-1.5 rounded-pill bg-neutral-900/90 text-neutral-50 text-xs shadow-elevation-2">
-              <span className="whitespace-nowrap">Click grid points · Double-click or Enter to finish</span>
+          {/* Floating Top-Center Grid Path Helper Pill */}
+          {draftLine.length > 0 && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-neutral-900/90 backdrop-blur-sm text-neutral-50 text-xs shadow-elevation-2">
+              <span className="whitespace-nowrap">Click grid points · Enter to finish · Esc to cancel</span>
               {draftLine.length >= 2 && (
                 <button
                   type="button"
                   onClick={() => finishDraftLine(draftLine)}
-                  className="t-press px-2.5 py-1 rounded-pill bg-primary-600 hover:bg-primary-700 text-white font-medium"
+                  className="t-press px-2.5 py-1 rounded-full bg-primary-600 hover:bg-primary-700 text-white font-medium"
                 >
                   Finish
                 </button>
               )}
-              {draftLine.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setDraftLine([])}
-                  className="t-press px-2 py-1 rounded-pill bg-neutral-700 hover:bg-neutral-600 text-neutral-100"
-                >
-                  Cancel
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setDraftLine([])}
+                className="t-press px-2 py-1 rounded-full bg-neutral-700 hover:bg-neutral-600 text-neutral-100"
+              >
+                Cancel
+              </button>
             </div>
           )}
 
@@ -2451,387 +2386,778 @@ export function LogoStudioView({
           )}
         </div>
 
-        {/* 5. Selection Inspector (Single & Multi-Selection / Group) */}
-        {selectedShapes.length >= 1 && (
-          <div className="t-panel-reveal bg-surface-subtle border border-neutral-200 rounded-md p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                  {selectedShape
-                    ? `Selected: ${KIND_LABELS[selectedShape.kind]}`
-                    : selectedGroupLabel
-                      ? `${selectedGroupLabel} (${selectedShapes.length})`
-                      : `Selected: ${selectedShapes.length} layers`}
-                </span>
-                <div className="inline-flex items-center p-0.5 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => handleOpMode('add')}
-                    aria-pressed={commonSelectedOp === 'add'}
-                    className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[40px] rounded-sm text-xs font-medium ${
-                      commonSelectedOp === 'add'
-                        ? 'bg-neutral-900 text-neutral-50'
-                        : 'text-neutral-600 hover:text-neutral-900'
-                    }`}
-                  >
-                    <PlusIcon className="w-3.5 h-3.5" />
-                    <span>Add</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpMode('cut')}
-                    aria-pressed={commonSelectedOp === 'cut'}
-                    className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[40px] rounded-sm text-xs font-medium ${
-                      commonSelectedOp === 'cut'
-                        ? 'bg-primary-600 text-white'
-                        : 'text-neutral-600 hover:text-neutral-900'
-                    }`}
-                  >
-                    <SubtractIcon className="w-3.5 h-3.5" />
-                    <span>Cut</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpMode('intersect')}
-                    aria-pressed={commonSelectedOp === 'intersect'}
-                    className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[40px] rounded-sm text-xs font-medium ${
-                      commonSelectedOp === 'intersect'
-                        ? 'bg-[#0f766e] text-white'
-                        : 'text-neutral-600 hover:text-neutral-900'
-                    }`}
-                  >
-                    <IntersectIcon className="w-3.5 h-3.5" />
-                    <span>Intersect</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {selectedShapes.length >= 2 && !selectedGroupLabel && (
-                  <button
-                    type="button"
-                    onClick={groupSelected}
-                    title="Group selected layers (Ctrl+G)"
-                    className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-300 bg-surface text-xs font-medium text-neutral-900 hover:bg-neutral-100"
-                  >
-                    <span>Group</span>
-                  </button>
-                )}
-                {hasSelectedGroup && (
-                  <button
-                    type="button"
-                    onClick={ungroupSelected}
-                    title="Ungroup selected layers (Ctrl+Shift+G)"
-                    className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
-                  >
-                    <span>Ungroup</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={duplicateSelected}
-                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
-                >
-                  <CopyIcon className="w-3.5 h-3.5" />
-                  <span>Duplicate</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => deleteShapes(selectedShapes.map((s) => s.id))}
-                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-red-700 hover:bg-red-50 hover:border-red-200"
-                >
-                  <TrashIcon className="w-3.5 h-3.5" />
-                  <span>Delete</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Selective Mirroring Controls (Selection Only) */}
-            <div className="pt-2 border-t border-neutral-200/80 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-neutral-700">Mirror Selection Only</span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => mirrorSelectedCopy('x')}
-                    title="Create a horizontally mirrored copy across the canvas center"
-                    className="t-press px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
-                  >
-                    Mirror Copy ↔ (X)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => mirrorSelectedCopy('y')}
-                    title="Create a vertically mirrored copy across the canvas center"
-                    className="t-press px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
-                  >
-                    Mirror Copy ↕ (Y)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => flipSelectedInPlace('x')}
-                    title="Flip selected shapes horizontally in place"
-                    className="t-press px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
-                  >
-                    Flip ↔ (X)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => flipSelectedInPlace('y')}
-                    title="Flip selected shapes vertically in place"
-                    className="t-press px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
-                  >
-                    Flip ↕ (Y)
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-neutral-700">Live Mirror (selection only)</span>
-                <div
-                  className="inline-flex items-center p-0.5 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
-                  role="group"
-                  aria-label="Live mirror for selection only"
-                >
-                  {(
-                    [
-                      { id: 'none', label: 'Off' },
-                      { id: 'vertical', label: 'X' },
-                      { id: 'horizontal', label: 'Y' },
-                      { id: 'quad', label: '4×' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setSelectedSymmetry(opt.id)}
-                      aria-pressed={commonSelectedSymmetry === opt.id}
-                      className={`t-press px-3 min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
-                        commonSelectedSymmetry === opt.id
-                          ? 'bg-neutral-900 text-neutral-50'
-                          : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {selectedShape && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-neutral-200/80">
-                {selectedShape.kind === 'rect' && (
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="logo-radius" className="text-xs font-medium text-neutral-700">
-                        Corner Radius: {Math.round(selectedShape.radius ?? 0)}%
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => updateSelectedCommit({ radius: 28 })}
-                        className="t-press px-2.5 min-h-[36px] rounded-sm border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
-                      >
-                        28% Squircle
-                      </button>
-                    </div>
-                    <input
-                      id="logo-radius"
-                      type="range"
-                      min={0}
-                      max={50}
-                      step={1}
-                      value={selectedShape.radius ?? 0}
-                      onPointerDown={beginSliderGesture}
-                      onPointerUp={endSliderGesture}
-                      onChange={(e) => updateSelectedLive({ radius: Number(e.target.value) })}
-                    />
-                  </div>
-                )}
-
-                {selectedShape.kind === 'polygon' && (
-                  <div className="space-y-1">
-                    <span className="block text-xs font-medium text-neutral-700">
-                      Sides: {selectedShape.sides ?? 6}
-                    </span>
-                    <div className="inline-flex items-center gap-1 pt-1">
-                      {[3, 4, 5, 6, 7, 8].map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() => updateSelectedCommit({ sides: n })}
-                          className={`t-press min-w-[40px] min-h-[48px] rounded-md text-xs font-medium border ${
-                            (selectedShape.sides ?? 6) === n
-                              ? 'bg-neutral-900 text-neutral-50 border-neutral-900'
-                              : 'bg-surface text-neutral-700 border-neutral-200 hover:bg-neutral-100'
-                          }`}
-                        >
-                          {n}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-1">
-                  <label htmlFor="logo-stroke" className="block text-xs font-medium text-neutral-700">
-                    {selectedShape.kind === 'line'
-                      ? `Path Width: ${Math.round(selectedShape.strokeWidth ?? 56)}u`
-                      : `Stroke / Ring: ${selectedShape.strokeWidth ? `${Math.round(selectedShape.strokeWidth)}u` : 'Filled'}`}
-                  </label>
-                  <input
-                    id="logo-stroke"
-                    type="range"
-                    min={selectedShape.kind === 'line' ? 12 : 0}
-                    max={140}
-                    step={4}
-                    value={selectedShape.strokeWidth ?? (selectedShape.kind === 'line' ? 56 : 0)}
-                    onPointerDown={beginSliderGesture}
-                    onPointerUp={endSliderGesture}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      updateSelectedLive({
-                        strokeWidth: selectedShape.kind === 'line' ? Math.max(12, val) : val < 12 ? 0 : val,
-                      });
-                    }}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="logo-rot" className="block text-xs font-medium text-neutral-700">
-                    Rotation: {Math.round(selectedShape.rotation ?? 0)}°
-                  </label>
-                  <input
-                    id="logo-rot"
-                    type="range"
-                    min={0}
-                    max={345}
-                    step={15}
-                    value={(((selectedShape.rotation ?? 0) % 360) + 360) % 360}
-                    onPointerDown={beginSliderGesture}
-                    onPointerUp={endSliderGesture}
-                    onChange={(e) => updateSelectedLive({ rotation: Number(e.target.value) })}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 6. First-Class Bottom-to-Top Layers Panel & Progressive Disclosures */}
-        <div className="space-y-2.5">
-          <Disclosure
-            defaultOpen={true}
-            title={
-              <span className="inline-flex items-center gap-2">
-                <LayersIcon className="w-4 h-4 text-neutral-700 shrink-0" />
-                <span>Layers (top → bottom)</span>
-                <span className="px-2 py-0.5 rounded-pill bg-neutral-200/80 text-neutral-700 text-[11px] font-medium">
-                  {doc.shapes.length} {doc.shapes.length === 1 ? 'layer' : 'layers'}
-                </span>
-              </span>
-            }
-            hint="Cut & Intersect only affect layers below."
+        {/* Floating Bottom-Center Tool Pill (Excalidraw style) */}
+        <div className="mt-3 flex justify-center">
+          <div
+            className="inline-flex flex-wrap items-center justify-center gap-1 p-1.5 rounded-full bg-surface/95 backdrop-blur-sm border border-neutral-200 shadow-elevation-3"
+            role="toolbar"
+            aria-label="Drawing tools and history"
           >
-            <div className="pt-1 space-y-2">
-              {(selectedShapes.length >= 2 || hasSelectedGroup) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-neutral-100/90 border border-neutral-200">
-                  <span className="text-xs font-medium text-neutral-700">
-                    {selectedShapes.length} selected
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {selectedShapes.length >= 2 && (
+            {tools.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => selectTool(t.id)}
+                aria-pressed={tool === t.id}
+                title={`${t.label} (${t.shortcut})`}
+                className={`t-press inline-flex items-center justify-center gap-1.5 px-3 min-w-[44px] min-h-[44px] rounded-full text-xs font-medium transition-colors ${
+                  tool === t.id
+                    ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
+                    : 'text-neutral-700 hover:text-neutral-900 hover:bg-neutral-100'
+                }`}
+              >
+                {t.icon}
+                <span className="hidden sm:inline">{t.label}</span>
+              </button>
+            ))}
+
+            <span className="w-px h-6 bg-neutral-200 mx-0.5 shrink-0" aria-hidden="true" />
+
+            <button
+              type="button"
+              onClick={undo}
+              disabled={history.past.length === 0}
+              title="Undo (Ctrl+Z)"
+              aria-label="Undo"
+              className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full text-neutral-700 hover:bg-neutral-100 disabled:opacity-35 disabled:pointer-events-none transition-colors"
+            >
+              <UndoIcon className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={history.future.length === 0}
+              title="Redo (Ctrl+Y)"
+              aria-label="Redo"
+              className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full text-neutral-700 hover:bg-neutral-100 disabled:opacity-35 disabled:pointer-events-none transition-colors"
+            >
+              <RedoIcon className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* ZONE 3 — ONE Clean Right-Side Tabbed Inspector */}
+      <aside className="lg:col-span-4 min-w-0 lg:sticky lg:top-20" aria-label="Logo Inspector">
+        <div className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 overflow-hidden">
+          {/* 3 Crisp Inspector Tabs */}
+          <div
+            className="grid grid-cols-3 border-b border-neutral-200 bg-surface-subtle"
+            role="tablist"
+            aria-label="Inspector sections"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inspectorTab === 'design'}
+              onClick={() => setInspectorTab('design')}
+              className={`min-h-[48px] px-2 text-xs font-semibold transition-colors ${
+                inspectorTab === 'design'
+                  ? 'bg-surface text-neutral-900 border-b-2 border-neutral-900 -mb-px'
+                  : 'text-neutral-500 hover:text-neutral-800 hover:bg-neutral-100/60'
+              }`}
+            >
+              Design
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inspectorTab === 'layers'}
+              onClick={() => setInspectorTab('layers')}
+              className={`min-h-[48px] px-2 text-xs font-semibold transition-colors ${
+                inspectorTab === 'layers'
+                  ? 'bg-surface text-neutral-900 border-b-2 border-neutral-900 -mb-px'
+                  : 'text-neutral-500 hover:text-neutral-800 hover:bg-neutral-100/60'
+              }`}
+            >
+              Layers ({doc.shapes.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inspectorTab === 'preview'}
+              onClick={() => setInspectorTab('preview')}
+              className={`min-h-[48px] px-2 text-xs font-semibold transition-colors ${
+                inspectorTab === 'preview'
+                  ? 'bg-surface text-neutral-900 border-b-2 border-neutral-900 -mb-px'
+                  : 'text-neutral-500 hover:text-neutral-800 hover:bg-neutral-100/60'
+              }`}
+            >
+              Preview
+            </button>
+          </div>
+
+          {/* Tab Body */}
+          <div
+            role="tabpanel"
+            className="p-4 space-y-4 lg:max-h-[calc(100svh-10rem)] lg:overflow-y-auto"
+          >
+            {/* TAB 1: DESIGN (Context-Sensitive) */}
+            {inspectorTab === 'design' && (
+              <>
+                {selectedShapes.length >= 1 ? (
+                  /* SELECTION INSPECTOR */
+                  <div className="t-panel-reveal space-y-4">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-neutral-200">
+                      <span className="text-xs font-bold uppercase tracking-wider text-neutral-700 truncate">
+                        {selectedShape
+                          ? KIND_LABELS[selectedShape.kind]
+                          : selectedGroupLabel
+                            ? `${selectedGroupLabel} (${selectedShapes.length})`
+                            : `${selectedShapes.length} layers`}
+                      </span>
                       <button
                         type="button"
-                        onClick={groupSelected}
-                        title="Group selected layers (Ctrl+G)"
-                        className="t-press px-2.5 min-h-[36px] rounded-sm bg-neutral-900 hover:bg-neutral-800 text-neutral-50 text-xs font-medium transition-colors"
+                        onClick={() => setSelectedIds([])}
+                        className="t-press inline-flex items-center gap-1 px-2 min-h-[36px] rounded-sm text-xs font-medium text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 shrink-0"
                       >
-                        Group (Ctrl+G)
+                        <ArrowLeftIcon className="w-3.5 h-3.5" />
+                        <span>Canvas settings</span>
                       </button>
-                    )}
-                    {hasSelectedGroup && (
-                      <button
-                        type="button"
-                        onClick={ungroupSelected}
-                        title="Ungroup selected layers (Ctrl+Shift+G)"
-                        className="t-press px-2.5 min-h-[36px] rounded-sm border border-neutral-300 bg-surface hover:bg-neutral-50 text-neutral-800 text-xs font-medium transition-colors"
+                    </div>
+
+                    {/* Boolean Mode */}
+                    <div className="space-y-1.5">
+                      <span className="block text-xs font-medium text-neutral-600">Boolean Mode</span>
+                      <div
+                        className="grid grid-cols-3 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1"
+                        role="group"
+                        aria-label="Boolean operation"
                       >
-                        Ungroup
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {layerEntries.length === 0 ? (
-                <p className="text-xs text-neutral-500 py-2">
-                  No shapes yet. Pick a tool above to draw on the grid.
-                </p>
-              ) : (
-                <ul className="space-y-1.5" aria-label="Logo layers from top to bottom">
-                  {layerEntries.map((entry) => {
-                    if (entry.type === 'group') {
-                      const isCollapsed = Boolean(collapsedGroups[entry.groupId]);
-                      const groupShapeIds = entry.items.map((it) => it.shape.id);
-                      const allGroupSelected =
-                        groupShapeIds.length > 0 && groupShapeIds.every((id) => selectedSet.has(id));
-                      const allGroupHidden = entry.items.every((it) => it.shape.visible === false);
-                      const isGroupTop = entry.maxIndex === doc.shapes.length - 1;
-                      const isGroupBottom = entry.minIndex === 0;
-
-                      return (
-                        <li
-                          key={`grp-${entry.groupId}`}
-                          className={`rounded-md border overflow-hidden transition-colors ${
-                            allGroupSelected
-                              ? 'border-neutral-900 bg-neutral-50'
-                              : 'border-neutral-200 bg-surface'
+                        <button
+                          type="button"
+                          onClick={() => handleOpMode('add')}
+                          aria-pressed={commonSelectedOp === 'add'}
+                          className={`t-press inline-flex items-center justify-center gap-1 min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
+                            commonSelectedOp === 'add'
+                              ? 'bg-neutral-900 text-neutral-50'
+                              : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
                           }`}
                         >
-                          <div
-                            className={`flex items-center gap-1 px-1.5 py-1 min-h-[48px] bg-neutral-50/90 ${
-                              !isCollapsed ? 'border-b border-neutral-200' : ''
-                            } ${allGroupHidden ? 'opacity-55' : ''}`}
+                          <PlusIcon className="w-3.5 h-3.5" />
+                          <span>Add</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpMode('cut')}
+                          aria-pressed={commonSelectedOp === 'cut'}
+                          className={`t-press inline-flex items-center justify-center gap-1 min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
+                            commonSelectedOp === 'cut'
+                              ? 'bg-primary-600 text-white'
+                              : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                          }`}
+                        >
+                          <SubtractIcon className="w-3.5 h-3.5" />
+                          <span>Cut</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpMode('intersect')}
+                          aria-pressed={commonSelectedOp === 'intersect'}
+                          className={`t-press inline-flex items-center justify-center gap-1 min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
+                            commonSelectedOp === 'intersect'
+                              ? 'bg-[#0f766e] text-white'
+                              : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                          }`}
+                        >
+                          <IntersectIcon className="w-3.5 h-3.5" />
+                          <span>Int</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Selection Actions */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedShapes.length >= 2 && !selectedGroupLabel && (
+                        <button
+                          type="button"
+                          onClick={groupSelected}
+                          title="Group selected layers (Ctrl+G)"
+                          className="t-press flex-1 min-w-[84px] inline-flex items-center justify-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-300 bg-surface text-xs font-medium text-neutral-900 hover:bg-neutral-50"
+                        >
+                          <span>Group</span>
+                        </button>
+                      )}
+                      {hasSelectedGroup && (
+                        <button
+                          type="button"
+                          onClick={ungroupSelected}
+                          title="Ungroup selected layers (Ctrl+Shift+G)"
+                          className="t-press flex-1 min-w-[84px] inline-flex items-center justify-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                        >
+                          <span>Ungroup</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={duplicateSelected}
+                        title="Duplicate (Ctrl+D)"
+                        className="t-press flex-1 min-w-[96px] inline-flex items-center justify-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                      >
+                        <CopyIcon className="w-3.5 h-3.5" />
+                        <span>Duplicate</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteShapes(selectedShapes.map((s) => s.id))}
+                        title="Delete (Del)"
+                        className="t-press flex-1 min-w-[88px] inline-flex items-center justify-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-red-700 hover:bg-red-50 hover:border-red-200"
+                      >
+                        <TrashIcon className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+
+                    {/* Single-Shape Geometry Controls */}
+                    {selectedShape && (
+                      <div className="space-y-3 pt-3 border-t border-neutral-200">
+                        {selectedShape.kind === 'rect' && (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <label htmlFor="logo-radius" className="text-xs font-medium text-neutral-700">
+                                Corner Radius: {Math.round(selectedShape.radius ?? 0)}%
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => updateSelectedCommit({ radius: 28 })}
+                                className="t-press px-2.5 min-h-[32px] rounded-sm border border-neutral-200 bg-surface-subtle text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                              >
+                                28% Squircle
+                              </button>
+                            </div>
+                            <input
+                              id="logo-radius"
+                              type="range"
+                              min={0}
+                              max={50}
+                              step={1}
+                              value={selectedShape.radius ?? 0}
+                              onPointerDown={beginSliderGesture}
+                              onPointerUp={endSliderGesture}
+                              onChange={(e) => updateSelectedLive({ radius: Number(e.target.value) })}
+                              className="w-full"
+                            />
+                          </div>
+                        )}
+
+                        {selectedShape.kind === 'polygon' && (
+                          <div className="space-y-1.5">
+                            <span className="block text-xs font-medium text-neutral-700">
+                              Sides: {selectedShape.sides ?? 6}
+                            </span>
+                            <div className="grid grid-cols-6 gap-1">
+                              {[3, 4, 5, 6, 7, 8].map((n) => (
+                                <button
+                                  key={n}
+                                  type="button"
+                                  onClick={() => updateSelectedCommit({ sides: n })}
+                                  className={`t-press min-h-[40px] rounded-md text-xs font-medium border ${
+                                    (selectedShape.sides ?? 6) === n
+                                      ? 'bg-neutral-900 text-neutral-50 border-neutral-900'
+                                      : 'bg-surface text-neutral-700 border-neutral-200 hover:bg-neutral-100'
+                                  }`}
+                                >
+                                  {n}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="space-y-1">
+                          <label htmlFor="logo-stroke" className="block text-xs font-medium text-neutral-700">
+                            {selectedShape.kind === 'line'
+                              ? `Path Width: ${Math.round(selectedShape.strokeWidth ?? 56)}u`
+                              : `Stroke / Ring: ${selectedShape.strokeWidth ? `${Math.round(selectedShape.strokeWidth)}u` : 'Filled'}`}
+                          </label>
+                          <input
+                            id="logo-stroke"
+                            type="range"
+                            min={selectedShape.kind === 'line' ? 12 : 0}
+                            max={140}
+                            step={4}
+                            value={selectedShape.strokeWidth ?? (selectedShape.kind === 'line' ? 56 : 0)}
+                            onPointerDown={beginSliderGesture}
+                            onPointerUp={endSliderGesture}
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              updateSelectedLive({
+                                strokeWidth: selectedShape.kind === 'line' ? Math.max(12, val) : val < 12 ? 0 : val,
+                              });
+                            }}
+                            className="w-full"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label htmlFor="logo-rot" className="block text-xs font-medium text-neutral-700">
+                            Rotation: {Math.round(selectedShape.rotation ?? 0)}°
+                          </label>
+                          <input
+                            id="logo-rot"
+                            type="range"
+                            min={0}
+                            max={345}
+                            step={15}
+                            value={(((selectedShape.rotation ?? 0) % 360) + 360) % 360}
+                            onPointerDown={beginSliderGesture}
+                            onPointerUp={endSliderGesture}
+                            onChange={(e) => updateSelectedLive({ rotation: Number(e.target.value) })}
+                            className="w-full"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Compact Mirror Selection */}
+                    <div className="space-y-2.5 pt-3 border-t border-neutral-200">
+                      <span className="block text-xs font-medium text-neutral-600">Mirror Selection</span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => mirrorSelectedCopy('x')}
+                          title="Create a horizontally mirrored copy across the canvas center"
+                          className="t-press px-2.5 min-h-[40px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                        >
+                          Mirror X
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => mirrorSelectedCopy('y')}
+                          title="Create a vertically mirrored copy across the canvas center"
+                          className="t-press px-2.5 min-h-[40px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                        >
+                          Mirror Y
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => flipSelectedInPlace('x')}
+                          title="Flip selected shapes horizontally in place"
+                          className="t-press px-2.5 min-h-[40px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                        >
+                          Flip X
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => flipSelectedInPlace('y')}
+                          title="Flip selected shapes vertically in place"
+                          className="t-press px-2.5 min-h-[40px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                        >
+                          Flip Y
+                        </button>
+                      </div>
+
+                      <div className="space-y-1">
+                        <span className="block text-xs font-medium text-neutral-600">Live Mirror</span>
+                        <div
+                          className="grid grid-cols-4 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
+                          role="group"
+                          aria-label="Live mirror for selection only"
+                        >
+                          {symmetryOptions.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setSelectedSymmetry(opt.id)}
+                              aria-pressed={commonSelectedSymmetry === opt.id}
+                              className={`t-press min-h-[38px] rounded-sm text-xs font-medium transition-colors ${
+                                commonSelectedSymmetry === opt.id
+                                  ? 'bg-neutral-900 text-neutral-50'
+                                  : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  /* CANVAS & TRACING SETTINGS */
+                  <div className="t-panel-reveal space-y-4">
+                    {/* Grid */}
+                    <div className="space-y-2.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-700">
+                        <GridIcon className="w-3.5 h-3.5 text-neutral-500" />
+                        <span>Grid</span>
+                      </span>
+                      <div
+                        className="grid grid-cols-3 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
+                        role="group"
+                        aria-label="Construction grid"
+                      >
+                        {gridOptions.map((g) => (
+                          <button
+                            key={g.id}
+                            type="button"
+                            onClick={() => commitDoc({ ...doc, grid: g.id })}
+                            aria-pressed={doc.grid === g.id}
+                            className={`t-press min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
+                              doc.grid === g.id
+                                ? 'bg-neutral-900 text-neutral-50'
+                                : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                            }`}
                           >
+                            {g.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="grid-density" className="block text-xs font-medium text-neutral-600">
+                          Density: {doc.gridSteps}×{doc.gridSteps}
+                        </label>
+                        <input
+                          id="grid-density"
+                          type="range"
+                          min={8}
+                          max={20}
+                          step={2}
+                          value={doc.gridSteps}
+                          onPointerDown={beginSliderGesture}
+                          onPointerUp={endSliderGesture}
+                          onChange={(e) => setLiveDoc({ ...doc, gridSteps: Number(e.target.value) })}
+                          className="w-full"
+                        />
+                      </div>
+
+                      <label className="inline-flex items-center gap-2.5 min-h-[40px] text-xs font-medium text-neutral-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showSafeZone}
+                          onChange={(e) => setShowSafeZone(e.target.checked)}
+                          className="w-4 h-4 accent-neutral-900"
+                        />
+                        <span>Show safe zone (10% margin)</span>
+                      </label>
+                    </div>
+
+                    {/* Global Mirror (All) */}
+                    <div className="space-y-2 pt-3 border-t border-neutral-200">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-700">
+                        <SymmetryIcon className="w-3.5 h-3.5 text-neutral-500" />
+                        <span>Global Mirror (All)</span>
+                      </span>
+                      <div
+                        className="grid grid-cols-4 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
+                        role="group"
+                        aria-label="Mirror entire canvas"
+                      >
+                        {symmetryOptions.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => commitDoc({ ...doc, symmetry: s.id })}
+                            aria-pressed={doc.symmetry === s.id}
+                            title={`Mirror entire canvas: ${s.label}`}
+                            className={`t-press min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
+                              doc.symmetry === s.id
+                                ? 'bg-neutral-900 text-neutral-50'
+                                : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                            }`}
+                          >
+                            {s.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Brand Color */}
+                    <div className="space-y-2 pt-3 border-t border-neutral-200">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-neutral-700">Brand Color</span>
+                        <span className="text-[11px] font-mono text-neutral-500">{doc.fgColor}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {BRAND_SWATCHES.map((sw) => (
+                          <button
+                            key={sw.hex}
+                            type="button"
+                            onClick={() => commitDoc({ ...doc, fgColor: sw.hex })}
+                            title={`${sw.label} (${sw.hex})`}
+                            aria-label={`${sw.label} (${sw.hex})`}
+                            aria-pressed={doc.fgColor.toLowerCase() === sw.hex.toLowerCase()}
+                            className={`t-press w-10 h-10 rounded-full border-2 flex items-center justify-center transition-transform ${
+                              doc.fgColor.toLowerCase() === sw.hex.toLowerCase()
+                                ? 'border-neutral-900 scale-105'
+                                : 'border-transparent hover:scale-105'
+                            }`}
+                          >
+                            <span
+                              className="w-7 h-7 rounded-full border border-black/15"
+                              style={{ backgroundColor: sw.hex }}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        ))}
+                        <label
+                          className="inline-flex items-center gap-1.5 px-2.5 min-h-[40px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 cursor-pointer hover:bg-neutral-50"
+                          title="Custom brand color"
+                        >
+                          <input
+                            type="color"
+                            value={doc.fgColor}
+                            onChange={(e) => commitDoc({ ...doc, fgColor: e.target.value })}
+                            className="w-5 h-5 border-0 bg-transparent cursor-pointer"
+                            aria-label="Custom brand color"
+                          />
+                          <span>Custom</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Background Trace Image */}
+                    <div className="pt-3 border-t border-neutral-200">
+                      <Disclosure
+                        key={traceOpenKey}
+                        defaultOpen={traceDefaultOpen || Boolean(traceImage)}
+                        title="Background Trace Image"
+                        hint={
+                          traceImage
+                            ? `${traceImage.name} · ${Math.round(traceImage.opacity * 100)}%`
+                            : 'Drop on canvas, upload, or Ctrl+V'
+                        }
+                      >
+                        <div className="space-y-3 pt-1">
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              onClick={() =>
-                                setCollapsedGroups((prev) => ({
-                                  ...prev,
-                                  [entry.groupId]: !prev[entry.groupId],
-                                }))
-                              }
-                              aria-expanded={!isCollapsed}
-                              aria-label={isCollapsed ? `Expand ${entry.groupName}` : `Collapse ${entry.groupName}`}
-                              className="t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70"
+                              onClick={() => fileInputRef.current?.click()}
+                              className="t-press flex-1 inline-flex items-center justify-center gap-2 px-3 min-h-[44px] rounded-md border border-dashed border-neutral-300 bg-surface text-xs font-medium text-neutral-900 hover:bg-neutral-50"
                             >
-                              <ChevronRightIcon
-                                className={`w-3.5 h-3.5 transition-transform ${isCollapsed ? '' : 'rotate-90'}`}
-                              />
+                              <ImageIcon className="w-4 h-4 shrink-0" />
+                              <span>{traceImage ? 'Replace Image' : 'Upload Image'}</span>
                             </button>
+                            {traceImage && (
+                              <button
+                                type="button"
+                                onClick={() => setTraceImage(null)}
+                                aria-label="Remove trace image"
+                                title="Remove trace image"
+                                className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-md border border-neutral-200 bg-surface text-red-700 hover:bg-red-50"
+                              >
+                                <TrashIcon className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                          {!traceImage && (
+                            <p className="text-[11px] text-neutral-500">
+                              Drop an image directly on the canvas or press <kbd className="font-mono">Ctrl+V</kbd>. 100% local.
+                            </p>
+                          )}
 
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                setTool('select');
-                                applySelection(groupShapeIds, e.shiftKey);
-                              }}
-                              className="flex-1 min-w-0 text-left px-1 min-h-[40px] text-xs font-semibold text-neutral-900 truncate"
+                          {traceImage && (
+                            <div className="space-y-2.5">
+                              <div>
+                                <label htmlFor="trace-opacity" className="block text-xs font-medium text-neutral-700">
+                                  Opacity: {Math.round(traceImage.opacity * 100)}%
+                                </label>
+                                <input
+                                  id="trace-opacity"
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  value={Math.round(traceImage.opacity * 100)}
+                                  onChange={(e) =>
+                                    setTraceImage((prev) =>
+                                      prev ? { ...prev, opacity: Number(e.target.value) / 100 } : null
+                                    )
+                                  }
+                                  className="w-full"
+                                />
+                              </div>
+                              <div>
+                                <label htmlFor="trace-scale" className="block text-xs font-medium text-neutral-700">
+                                  Scale: {Math.round(traceImage.scale * 100)}%
+                                </label>
+                                <input
+                                  id="trace-scale"
+                                  type="range"
+                                  min={20}
+                                  max={250}
+                                  value={Math.round(traceImage.scale * 100)}
+                                  onChange={(e) =>
+                                    setTraceImage((prev) =>
+                                      prev ? { ...prev, scale: Number(e.target.value) / 100 } : null
+                                    )
+                                  }
+                                  className="w-full"
+                                />
+                              </div>
+                              <div>
+                                <label htmlFor="trace-rotation" className="block text-xs font-medium text-neutral-700">
+                                  Rotation: {Math.round(traceImage.rotation)}°
+                                </label>
+                                <input
+                                  id="trace-rotation"
+                                  type="range"
+                                  min={-180}
+                                  max={180}
+                                  step={5}
+                                  value={Math.round(traceImage.rotation)}
+                                  onChange={(e) =>
+                                    setTraceImage((prev) =>
+                                      prev ? { ...prev, rotation: Number(e.target.value) } : null
+                                    )
+                                  }
+                                  className="w-full"
+                                />
+                              </div>
+                              <label className="inline-flex items-center gap-2.5 min-h-[40px] text-xs font-medium text-neutral-700 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={traceImage.locked}
+                                  onChange={(e) =>
+                                    setTraceImage((prev) =>
+                                      prev ? { ...prev, locked: e.target.checked } : null
+                                    )
+                                  }
+                                  className="w-4 h-4 accent-neutral-900"
+                                />
+                                <span>Lock trace position</span>
+                              </label>
+                            </div>
+                          )}
+                        </div>
+                      </Disclosure>
+                    </div>
+
+                    {/* Clear Canvas */}
+                    <div className="pt-3 border-t border-neutral-200 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-neutral-500">
+                        {doc.shapes.length} {doc.shapes.length === 1 ? 'layer' : 'layers'} · {compiled.polygonCount} contours
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleClearCanvas}
+                        disabled={doc.shapes.length === 0}
+                        className="t-press inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-600 hover:text-red-700 hover:bg-red-50 hover:border-red-200 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                      >
+                        <TrashIcon className="w-3.5 h-3.5" />
+                        <span>Clear canvas</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* TAB 2: LAYERS */}
+            {inspectorTab === 'layers' && (
+              <div className="t-panel-reveal space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-800">
+                      <LayersIcon className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                      <span>Layers (top &rarr; bottom)</span>
+                    </div>
+                    <p className="text-[11px] text-neutral-500 mt-0.5">
+                      Cut &amp; Intersect only affect layers below.
+                    </p>
+                  </div>
+                  <span className="text-[11px] text-neutral-500 shrink-0">
+                    {compiled.polygonCount} contours
+                  </span>
+                </div>
+
+                {(selectedShapes.length >= 2 || hasSelectedGroup) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-neutral-100/90 border border-neutral-200">
+                    <span className="text-xs font-medium text-neutral-700">
+                      {selectedShapes.length} selected
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {selectedShapes.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={groupSelected}
+                          title="Group selected layers (Ctrl+G)"
+                          className="t-press px-2.5 min-h-[36px] rounded-sm bg-neutral-900 hover:bg-neutral-800 text-neutral-50 text-xs font-medium transition-colors"
+                        >
+                          Group (Ctrl+G)
+                        </button>
+                      )}
+                      {hasSelectedGroup && (
+                        <button
+                          type="button"
+                          onClick={ungroupSelected}
+                          title="Ungroup selected layers (Ctrl+Shift+G)"
+                          className="t-press px-2.5 min-h-[36px] rounded-sm border border-neutral-300 bg-surface hover:bg-neutral-50 text-neutral-800 text-xs font-medium transition-colors"
+                        >
+                          Ungroup
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {layerEntries.length === 0 ? (
+                  <p className="text-xs text-neutral-500 py-4 text-center">
+                    No shapes yet. Pick a tool below the canvas to draw on the grid.
+                  </p>
+                ) : (
+                  <ul className="space-y-1.5" aria-label="Logo layers from top to bottom">
+                    {layerEntries.map((entry) => {
+                      if (entry.type === 'group') {
+                        const isCollapsed = Boolean(collapsedGroups[entry.groupId]);
+                        const groupShapeIds = entry.items.map((it) => it.shape.id);
+                        const allGroupSelected =
+                          groupShapeIds.length > 0 && groupShapeIds.every((id) => selectedSet.has(id));
+                        const allGroupHidden = entry.items.every((it) => it.shape.visible === false);
+                        const isGroupTop = entry.maxIndex === doc.shapes.length - 1;
+                        const isGroupBottom = entry.minIndex === 0;
+
+                        return (
+                          <li
+                            key={`grp-${entry.groupId}`}
+                            className={`rounded-md border overflow-hidden transition-colors ${
+                              allGroupSelected
+                                ? 'border-neutral-900 bg-neutral-50'
+                                : 'border-neutral-200 bg-surface'
+                            }`}
+                          >
+                            <div
+                              className={`flex items-center gap-0.5 px-1 py-1 min-h-[44px] bg-neutral-50/90 ${
+                                !isCollapsed ? 'border-b border-neutral-200' : ''
+                              } ${allGroupHidden ? 'opacity-55' : ''}`}
                             >
-                              <span className={allGroupHidden ? 'line-through text-neutral-500' : ''}>
-                                {entry.groupName} ({entry.items.length})
-                              </span>
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCollapsedGroups((prev) => ({
+                                    ...prev,
+                                    [entry.groupId]: !prev[entry.groupId],
+                                  }))
+                                }
+                                aria-expanded={!isCollapsed}
+                                aria-label={isCollapsed ? `Expand ${entry.groupName}` : `Collapse ${entry.groupName}`}
+                                className="t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70"
+                              >
+                                <ChevronRightIcon
+                                  className={`w-3.5 h-3.5 transition-transform ${isCollapsed ? '' : 'rotate-90'}`}
+                                />
+                              </button>
 
-                            <div className="inline-flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  setTool('select');
+                                  applySelection(groupShapeIds, e.shiftKey);
+                                }}
+                                className="flex-1 min-w-0 text-left px-1 min-h-[36px] text-xs font-semibold text-neutral-900 truncate"
+                              >
+                                <span className={allGroupHidden ? 'line-through text-neutral-500' : ''}>
+                                  {entry.groupName} ({entry.items.length})
+                                </span>
+                              </button>
+
                               <button
                                 type="button"
                                 onClick={() => moveGroupBlock(entry.minIndex, entry.maxIndex, 1)}
                                 disabled={isGroupTop}
                                 title="Bring group forward"
                                 aria-label={`Move ${entry.groupName} up`}
-                                className="t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
+                                className="t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
                               >
                                 <ArrowUpIcon className="w-3.5 h-3.5" />
                               </button>
@@ -2841,190 +3167,185 @@ export function LogoStudioView({
                                 disabled={isGroupBottom}
                                 title="Send group backward"
                                 aria-label={`Move ${entry.groupName} down`}
-                                className="t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
+                                className="t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
                               >
                                 <ArrowDownIcon className="w-3.5 h-3.5" />
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleGroupVisibility(entry.groupId)}
+                                title={allGroupHidden ? 'Show group' : 'Hide group'}
+                                aria-label={allGroupHidden ? `Show ${entry.groupName}` : `Hide ${entry.groupName}`}
+                                aria-pressed={allGroupHidden}
+                                className={`t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm transition-colors ${
+                                  allGroupHidden
+                                    ? 'text-neutral-400 hover:text-neutral-800 hover:bg-neutral-200/70'
+                                    : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                                }`}
+                              >
+                                {allGroupHidden ? <EyeOffIcon className="w-3.5 h-3.5" /> : <EyeIcon className="w-3.5 h-3.5" />}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => ungroupById(entry.groupId)}
+                                title="Ungroup layers"
+                                className="t-press px-2 min-h-[32px] rounded-pill border border-neutral-300 bg-surface hover:bg-neutral-100 text-[11px] font-medium text-neutral-700"
+                              >
+                                Ungroup
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteGroup(entry.groupId)}
+                                title="Delete group"
+                                aria-label={`Delete ${entry.groupName}`}
+                                className="t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm text-neutral-500 hover:text-red-700 hover:bg-red-50"
+                              >
+                                <TrashIcon className="w-3.5 h-3.5" />
+                              </button>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => toggleGroupVisibility(entry.groupId)}
-                              title={allGroupHidden ? 'Show group' : 'Hide group'}
-                              aria-label={allGroupHidden ? `Show ${entry.groupName}` : `Hide ${entry.groupName}`}
-                              aria-pressed={allGroupHidden}
-                              className={`t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm transition-colors ${
-                                allGroupHidden
-                                  ? 'text-neutral-400 hover:text-neutral-800 hover:bg-neutral-200/70'
-                                  : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
-                              }`}
-                            >
-                              {allGroupHidden ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
-                            </button>
+                            {!isCollapsed && (
+                              <ul className="pl-3 pr-1.5 py-1.5 space-y-1 bg-surface" aria-label={`${entry.groupName} layers`}>
+                                {entry.items.map(({ shape, index }) => {
+                                  const active = selectedSet.has(shape.id);
+                                  const isHidden = shape.visible === false;
+                                  const opBadgeClass =
+                                    shape.op === 'cut'
+                                      ? 'bg-primary-100 text-primary-800 border-primary-200'
+                                      : shape.op === 'intersect'
+                                        ? 'bg-[#0f766e]/15 text-[#0f766e] border-[#0f766e]/30'
+                                        : 'bg-neutral-200/80 text-neutral-800 border-neutral-300/70';
 
-                            <button
-                              type="button"
-                              onClick={() => ungroupById(entry.groupId)}
-                              title="Ungroup layers"
-                              className="t-press px-2 min-h-[36px] rounded-pill border border-neutral-300 bg-surface hover:bg-neutral-100 text-[11px] font-medium text-neutral-700"
-                            >
-                              Ungroup
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => deleteGroup(entry.groupId)}
-                              title="Delete group"
-                              aria-label={`Delete ${entry.groupName}`}
-                              className="t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm text-neutral-500 hover:text-red-700 hover:bg-red-50"
-                            >
-                              <TrashIcon className="w-4 h-4" />
-                            </button>
-                          </div>
-
-                          {!isCollapsed && (
-                            <ul className="pl-4 pr-1.5 py-1.5 space-y-1 bg-surface" aria-label={`${entry.groupName} layers`}>
-                              {entry.items.map(({ shape, index }) => {
-                                const active = selectedSet.has(shape.id);
-                                const isHidden = shape.visible === false;
-                                const opBadgeClass =
-                                  shape.op === 'cut'
-                                    ? 'bg-primary-100 text-primary-800 border-primary-200'
-                                    : shape.op === 'intersect'
-                                      ? 'bg-[#0f766e]/15 text-[#0f766e] border-[#0f766e]/30'
-                                      : 'bg-neutral-200/80 text-neutral-800 border-neutral-300/70';
-
-                                return (
-                                  <li
-                                    key={shape.id}
-                                    className={`flex items-center gap-1.5 px-2 py-1 min-h-[44px] rounded-md border transition-colors ${
-                                      active
-                                        ? 'border-neutral-900 bg-neutral-100'
-                                        : 'border-neutral-200/80 bg-surface hover:bg-neutral-50'
-                                    } ${isHidden ? 'opacity-55' : ''}`}
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        setTool('select');
-                                        applySelection([shape.id], e.shiftKey);
-                                        setOpMode(shape.op);
-                                      }}
-                                      className="flex-1 min-w-0 text-left px-1.5 min-h-[40px] text-xs font-medium text-neutral-800 truncate"
+                                  return (
+                                    <li
+                                      key={shape.id}
+                                      className={`flex items-center gap-1 px-1.5 py-1 min-h-[40px] rounded-md border transition-colors ${
+                                        active
+                                          ? 'border-neutral-900 bg-neutral-100'
+                                          : 'border-neutral-200/80 bg-surface hover:bg-neutral-50'
+                                      } ${isHidden ? 'opacity-55' : ''}`}
                                     >
-                                      <span className="text-neutral-400 mr-1.5">{index + 1}.</span>
-                                      <span className={isHidden ? 'line-through text-neutral-500' : ''}>
-                                        {shape.name?.trim() || KIND_LABELS[shape.kind]}
-                                      </span>
-                                      {shape.symmetry && shape.symmetry !== 'none' && (
-                                        <span className="ml-1.5 text-[10px] font-mono text-primary-700">
-                                          {shape.symmetry === 'quad' ? '4×' : shape.symmetry === 'vertical' ? 'X' : 'Y'}
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          setTool('select');
+                                          applySelection([shape.id], e.shiftKey);
+                                          setOpMode(shape.op);
+                                        }}
+                                        className="flex-1 min-w-0 text-left px-1 min-h-[36px] text-xs font-medium text-neutral-800 truncate"
+                                      >
+                                        <span className="text-neutral-400 mr-1">{index + 1}.</span>
+                                        <span className={isHidden ? 'line-through text-neutral-500' : ''}>
+                                          {shape.name?.trim() || KIND_LABELS[shape.kind]}
                                         </span>
-                                      )}
-                                    </button>
+                                        {shape.symmetry && shape.symmetry !== 'none' && (
+                                          <span className="ml-1 text-[10px] font-mono text-primary-700">
+                                            {shape.symmetry === 'quad' ? '4×' : shape.symmetry === 'vertical' ? 'X' : 'Y'}
+                                          </span>
+                                        )}
+                                      </button>
 
-                                    <button
-                                      type="button"
-                                      onClick={() => cycleLayerOp(shape.id)}
-                                      title="Cycle boolean mode (Add → Cut → Intersect)"
-                                      aria-label={`Boolean mode ${OP_SHORT_LABEL[shape.op]}, click to cycle`}
-                                      className={`t-press px-2 min-h-[36px] min-w-[44px] rounded-sm border text-xs font-medium transition-colors ${opBadgeClass}`}
-                                    >
-                                      {OP_SHORT_LABEL[shape.op]}
-                                    </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => cycleLayerOp(shape.id)}
+                                        title="Cycle boolean mode (Add → Cut → Intersect)"
+                                        aria-label={`Boolean mode ${OP_SHORT_LABEL[shape.op]}, click to cycle`}
+                                        className={`t-press px-2 min-h-[32px] min-w-[40px] rounded-sm border text-[11px] font-medium transition-colors ${opBadgeClass}`}
+                                      >
+                                        {OP_SHORT_LABEL[shape.op]}
+                                      </button>
 
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleLayerVisibility(shape.id)}
-                                      title={isHidden ? 'Show layer' : 'Hide layer'}
-                                      aria-label={isHidden ? `Show ${KIND_LABELS[shape.kind]}` : `Hide ${KIND_LABELS[shape.kind]}`}
-                                      aria-pressed={isHidden}
-                                      className={`t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm transition-colors ${
-                                        isHidden
-                                          ? 'text-neutral-400 hover:text-neutral-800 hover:bg-neutral-200/70'
-                                          : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
-                                      }`}
-                                    >
-                                      {isHidden ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
-                                    </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleLayerVisibility(shape.id)}
+                                        title={isHidden ? 'Show layer' : 'Hide layer'}
+                                        aria-label={isHidden ? `Show ${KIND_LABELS[shape.kind]}` : `Hide ${KIND_LABELS[shape.kind]}`}
+                                        aria-pressed={isHidden}
+                                        className={`t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm transition-colors ${
+                                          isHidden
+                                            ? 'text-neutral-400 hover:text-neutral-800 hover:bg-neutral-200/70'
+                                            : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                                        }`}
+                                      >
+                                        {isHidden ? <EyeOffIcon className="w-3.5 h-3.5" /> : <EyeIcon className="w-3.5 h-3.5" />}
+                                      </button>
 
-                                    <button
-                                      type="button"
-                                      onClick={() => deleteShape(shape.id)}
-                                      title="Delete layer"
-                                      aria-label={`Delete ${KIND_LABELS[shape.kind]}`}
-                                      className="t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm text-neutral-500 hover:text-red-700 hover:bg-red-50"
-                                    >
-                                      <TrashIcon className="w-4 h-4" />
-                                    </button>
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          )}
-                        </li>
-                      );
-                    }
+                                      <button
+                                        type="button"
+                                        onClick={() => deleteShape(shape.id)}
+                                        title="Delete layer"
+                                        aria-label={`Delete ${KIND_LABELS[shape.kind]}`}
+                                        className="t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm text-neutral-500 hover:text-red-700 hover:bg-red-50"
+                                      >
+                                        <TrashIcon className="w-3.5 h-3.5" />
+                                      </button>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                          </li>
+                        );
+                      }
 
-                    const { shape, index } = entry;
-                    const active = selectedSet.has(shape.id);
-                    const isHidden = shape.visible === false;
-                    const isTop = index === doc.shapes.length - 1;
-                    const isBottom = index === 0;
-                    const opBadgeClass =
-                      shape.op === 'cut'
-                        ? 'bg-primary-100 text-primary-800 border-primary-200'
-                        : shape.op === 'intersect'
-                          ? 'bg-[#0f766e]/15 text-[#0f766e] border-[#0f766e]/30'
-                          : 'bg-neutral-200/80 text-neutral-800 border-neutral-300/70';
+                      const { shape, index } = entry;
+                      const active = selectedSet.has(shape.id);
+                      const isHidden = shape.visible === false;
+                      const isTop = index === doc.shapes.length - 1;
+                      const isBottom = index === 0;
+                      const opBadgeClass =
+                        shape.op === 'cut'
+                          ? 'bg-primary-100 text-primary-800 border-primary-200'
+                          : shape.op === 'intersect'
+                            ? 'bg-[#0f766e]/15 text-[#0f766e] border-[#0f766e]/30'
+                            : 'bg-neutral-200/80 text-neutral-800 border-neutral-300/70';
 
-                    return (
-                      <li
-                        key={shape.id}
-                        className={`flex items-center gap-1.5 px-2 py-1 min-h-[48px] rounded-md border transition-colors ${
-                          active
-                            ? 'border-neutral-900 bg-neutral-100'
-                            : 'border-neutral-200 bg-surface hover:bg-neutral-50'
-                        } ${isHidden ? 'opacity-55' : ''}`}
-                      >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            setTool('select');
-                            applySelection(expandGroupIds(shape.id, e.altKey), e.shiftKey);
-                            setOpMode(shape.op);
-                          }}
-                          className="flex-1 min-w-0 text-left px-1.5 min-h-[44px] text-xs font-medium text-neutral-800 truncate"
+                      return (
+                        <li
+                          key={shape.id}
+                          className={`flex items-center gap-1 px-1.5 py-1 min-h-[44px] rounded-md border transition-colors ${
+                            active
+                              ? 'border-neutral-900 bg-neutral-100'
+                              : 'border-neutral-200 bg-surface hover:bg-neutral-50'
+                          } ${isHidden ? 'opacity-55' : ''}`}
                         >
-                          <span className="text-neutral-400 mr-1.5">{index + 1}.</span>
-                          <span className={isHidden ? 'line-through text-neutral-500' : ''}>
-                            {shape.name?.trim() || KIND_LABELS[shape.kind]}
-                          </span>
-                          {shape.symmetry && shape.symmetry !== 'none' && (
-                            <span className="ml-1.5 text-[10px] font-mono text-primary-700">
-                              {shape.symmetry === 'quad' ? '4×' : shape.symmetry === 'vertical' ? 'X' : 'Y'}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              setTool('select');
+                              applySelection(expandGroupIds(shape.id, e.altKey), e.shiftKey);
+                              setOpMode(shape.op);
+                            }}
+                            className="flex-1 min-w-0 text-left px-1 min-h-[36px] text-xs font-medium text-neutral-800 truncate"
+                          >
+                            <span className="text-neutral-400 mr-1">{index + 1}.</span>
+                            <span className={isHidden ? 'line-through text-neutral-500' : ''}>
+                              {shape.name?.trim() || KIND_LABELS[shape.kind]}
                             </span>
-                          )}
-                        </button>
+                            {shape.symmetry && shape.symmetry !== 'none' && (
+                              <span className="ml-1 text-[10px] font-mono text-primary-700">
+                                {shape.symmetry === 'quad' ? '4×' : shape.symmetry === 'vertical' ? 'X' : 'Y'}
+                              </span>
+                            )}
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={() => cycleLayerOp(shape.id)}
-                          title="Cycle boolean mode (Add → Cut → Intersect)"
-                          aria-label={`Boolean mode ${OP_SHORT_LABEL[shape.op]}, click to cycle`}
-                          className={`t-press px-2.5 min-h-[40px] min-w-[46px] rounded-sm border text-xs font-medium transition-colors ${opBadgeClass}`}
-                        >
-                          {OP_SHORT_LABEL[shape.op]}
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => cycleLayerOp(shape.id)}
+                            title="Cycle boolean mode (Add → Cut → Intersect)"
+                            aria-label={`Boolean mode ${OP_SHORT_LABEL[shape.op]}, click to cycle`}
+                            className={`t-press px-2 min-h-[34px] min-w-[40px] rounded-sm border text-[11px] font-medium transition-colors ${opBadgeClass}`}
+                          >
+                            {OP_SHORT_LABEL[shape.op]}
+                          </button>
 
-                        <div className="inline-flex items-center gap-0.5">
                           <button
                             type="button"
                             onClick={() => moveLayer(index, 1)}
                             disabled={isTop}
                             title="Bring forward (affect more layers below)"
                             aria-label={`Move ${KIND_LABELS[shape.kind]} up`}
-                            className="t-press inline-flex items-center justify-center min-w-[40px] min-h-[44px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
+                            className="t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
                           >
                             <ArrowUpIcon className="w-3.5 h-3.5" />
                           </button>
@@ -3034,473 +3355,257 @@ export function LogoStudioView({
                             disabled={isBottom}
                             title="Send backward"
                             aria-label={`Move ${KIND_LABELS[shape.kind]} down`}
-                            className="t-press inline-flex items-center justify-center min-w-[40px] min-h-[44px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
+                            className="t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
                           >
                             <ArrowDownIcon className="w-3.5 h-3.5" />
                           </button>
-                        </div>
 
-                        <button
-                          type="button"
-                          onClick={() => toggleLayerVisibility(shape.id)}
-                          title={isHidden ? 'Show layer' : 'Hide layer'}
-                          aria-label={isHidden ? `Show ${KIND_LABELS[shape.kind]}` : `Hide ${KIND_LABELS[shape.kind]}`}
-                          aria-pressed={isHidden}
-                          className={`t-press inline-flex items-center justify-center min-w-[40px] min-h-[44px] rounded-sm transition-colors ${
-                            isHidden
-                              ? 'text-neutral-400 hover:text-neutral-800 hover:bg-neutral-200/70'
-                              : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
-                          }`}
-                        >
-                          {isHidden ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleLayerVisibility(shape.id)}
+                            title={isHidden ? 'Show layer' : 'Hide layer'}
+                            aria-label={isHidden ? `Show ${KIND_LABELS[shape.kind]}` : `Hide ${KIND_LABELS[shape.kind]}`}
+                            aria-pressed={isHidden}
+                            className={`t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm transition-colors ${
+                              isHidden
+                                ? 'text-neutral-400 hover:text-neutral-800 hover:bg-neutral-200/70'
+                                : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                            }`}
+                          >
+                            {isHidden ? <EyeOffIcon className="w-3.5 h-3.5" /> : <EyeIcon className="w-3.5 h-3.5" />}
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={() => deleteShape(shape.id)}
-                          title="Delete layer"
-                          aria-label={`Delete ${KIND_LABELS[shape.kind]}`}
-                          className="t-press inline-flex items-center justify-center min-w-[40px] min-h-[44px] rounded-sm text-neutral-500 hover:text-red-700 hover:bg-red-50"
-                        >
-                          <TrashIcon className="w-4 h-4" />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          </Disclosure>
-
-          <Disclosure
-            title="Background Trace Image"
-            hint={traceImage ? `${traceImage.name} · ${Math.round(traceImage.opacity * 100)}% opacity` : 'Drop an image on the canvas or press Ctrl+V (100% local)'}
-          >
-            <div className="space-y-3 pt-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="t-press inline-flex items-center gap-2 px-4 min-h-[48px] rounded-md border border-neutral-300 bg-surface text-xs font-medium text-neutral-900 hover:bg-neutral-50"
-                >
-                  <ImageIcon className="w-4 h-4" />
-                  <span>{traceImage ? 'Choose Another Image' : 'Upload Reference Image'}</span>
-                </button>
-                <span className="text-xs text-neutral-500">or paste with Ctrl+V</span>
-                {traceImage && (
-                  <button
-                    type="button"
-                    onClick={() => setTraceImage(null)}
-                    className="t-press ml-auto inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-red-700 hover:bg-red-50"
-                  >
-                    <TrashIcon className="w-3.5 h-3.5" />
-                    <span>Remove image</span>
-                  </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteShape(shape.id)}
+                            title="Delete layer"
+                            aria-label={`Delete ${KIND_LABELS[shape.kind]}`}
+                            className="t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm text-neutral-500 hover:text-red-700 hover:bg-red-50"
+                          >
+                            <TrashIcon className="w-3.5 h-3.5" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 )}
               </div>
+            )}
 
-              {traceImage && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label htmlFor="trace-opacity" className="block text-xs font-medium text-neutral-700">
-                      Opacity: {Math.round(traceImage.opacity * 100)}%
-                    </label>
-                    <input
-                      id="trace-opacity"
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={Math.round(traceImage.opacity * 100)}
-                      onChange={(e) =>
-                        setTraceImage((prev) => (prev ? { ...prev, opacity: Number(e.target.value) / 100 } : null))
-                      }
-                    />
+            {/* TAB 3: PREVIEW (5 Live Stress Tests + Clean SVG & Favicon Export) */}
+            {inspectorTab === 'preview' && (
+              <div className="t-panel-reveal space-y-5">
+                {/* 1. Silhouette Test */}
+                <div className="space-y-2">
+                  <span className="block text-xs font-medium text-neutral-600">1. Silhouette Test (B&amp;W)</span>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="aspect-square rounded-md border border-neutral-200 bg-white p-4 flex items-center justify-center">
+                      <svg viewBox="0 0 1000 1000" className="w-full h-full max-w-[88px] max-h-[88px]" aria-label="Black on white silhouette">
+                        {compiled.pathD && <path d={compiled.pathD} fill="#000000" fillRule="evenodd" />}
+                      </svg>
+                    </div>
+                    <div className="aspect-square rounded-md border border-neutral-800 bg-neutral-900 p-4 flex items-center justify-center">
+                      <svg viewBox="0 0 1000 1000" className="w-full h-full max-w-[88px] max-h-[88px]" aria-label="White on ink silhouette">
+                        {compiled.pathD && <path d={compiled.pathD} fill="#ffffff" fillRule="evenodd" />}
+                      </svg>
+                    </div>
                   </div>
-                  <div>
-                    <label htmlFor="trace-scale" className="block text-xs font-medium text-neutral-700">
-                      Scale: {Math.round(traceImage.scale * 100)}%
-                    </label>
-                    <input
-                      id="trace-scale"
-                      type="range"
-                      min={20}
-                      max={250}
-                      value={Math.round(traceImage.scale * 100)}
-                      onChange={(e) =>
-                        setTraceImage((prev) => (prev ? { ...prev, scale: Number(e.target.value) / 100 } : null))
-                      }
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="trace-rotation" className="block text-xs font-medium text-neutral-700">
-                      Rotation: {Math.round(traceImage.rotation)}°
-                    </label>
-                    <input
-                      id="trace-rotation"
-                      type="range"
-                      min={-180}
-                      max={180}
-                      step={5}
-                      value={Math.round(traceImage.rotation)}
-                      onChange={(e) =>
-                        setTraceImage((prev) => (prev ? { ...prev, rotation: Number(e.target.value) } : null))
-                      }
-                    />
-                  </div>
-                  <label className="sm:col-span-3 inline-flex items-center gap-2.5 min-h-[48px] text-xs font-medium text-neutral-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={traceImage.locked}
-                      onChange={(e) =>
-                        setTraceImage((prev) => (prev ? { ...prev, locked: e.target.checked } : null))
-                      }
-                      className="w-4 h-4 accent-neutral-900"
-                    />
-                    <span>Lock position (prevent dragging background in Select mode)</span>
-                  </label>
                 </div>
-              )}
-            </div>
-          </Disclosure>
 
-          <Disclosure
-            title="Grid & Brand Colors"
-            hint={`${doc.gridSteps}×${doc.gridSteps} grid · ${doc.fgColor}`}
-          >
-            <div className="space-y-4 pt-1">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-                <div>
-                  <label htmlFor="grid-density" className="block text-xs font-medium text-neutral-700">
-                    Grid density: {doc.gridSteps}
-                  </label>
-                  <input
-                    id="grid-density"
-                    type="range"
-                    min={8}
-                    max={20}
-                    step={2}
-                    value={doc.gridSteps}
-                    onPointerDown={beginSliderGesture}
-                    onPointerUp={endSliderGesture}
-                    onChange={(e) => setLiveDoc({ ...doc, gridSteps: Number(e.target.value) })}
-                  />
+                {/* 2. Favicon Test */}
+                <div className="space-y-2">
+                  <span className="block text-xs font-medium text-neutral-600">2. Favicon Test (16px &amp; 32px)</span>
+                  <div className="flex flex-wrap items-center gap-3 p-3 rounded-md bg-neutral-100 border border-neutral-200">
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-t-md bg-surface border border-neutral-200 shadow-elevation-1 min-w-0 max-w-full">
+                      <svg viewBox="0 0 1000 1000" width={16} height={16} className="w-4 h-4 shrink-0" aria-hidden="true">
+                        {compiled.pathD && <path d={compiled.pathD} fill={doc.fgColor} fillRule="evenodd" />}
+                      </svg>
+                      <span className="text-xs font-medium text-neutral-800 truncate max-w-[120px]">
+                        {wordmarkText || doc.name}
+                      </span>
+                    </div>
+                    <div className="inline-flex items-center gap-2 ml-auto">
+                      <span className="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface border border-neutral-200">
+                        <svg viewBox="0 0 1000 1000" width={32} height={32} className="w-7 h-7" aria-hidden="true">
+                          {compiled.pathD && <path d={compiled.pathD} fill={doc.fgColor} fillRule="evenodd" />}
+                        </svg>
+                      </span>
+                      <span className="text-xs text-neutral-500">32px</span>
+                    </div>
+                  </div>
                 </div>
-                <label className="inline-flex items-center gap-2.5 min-h-[48px] text-xs font-medium text-neutral-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showSafeZone}
-                    onChange={(e) => setShowSafeZone(e.target.checked)}
-                    className="w-4 h-4 accent-neutral-900"
-                  />
-                  <span>Show safe zone (10% margin)</span>
-                </label>
-              </div>
 
-              {/* Brand color swatches */}
-              <div className="space-y-1.5">
-                <span className="block text-xs font-medium text-neutral-700">Brand Color</span>
-                <div className="flex flex-wrap items-center gap-2">
-                  {BRAND_SWATCHES.map((sw) => (
+                {/* 3. App Icon (28% Squircle) */}
+                <div className="space-y-2">
+                  <span className="block text-xs font-medium text-neutral-600">3. App Icon (28% Squircle)</span>
+                  <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className="w-14 h-14 rounded-squircle shadow-elevation-2 p-2.5 flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: doc.fgColor }}
+                      >
+                        <svg viewBox="0 0 1000 1000" className="w-full h-full" aria-label="Brand color squircle app icon">
+                          {compiled.pathD && <path d={compiled.pathD} fill={brandIconFg} fillRule="evenodd" />}
+                        </svg>
+                      </div>
+                      <span className="text-xs text-neutral-500">Brand</span>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-14 h-14 rounded-squircle bg-neutral-900 shadow-elevation-2 p-2.5 flex items-center justify-center shrink-0">
+                        <svg viewBox="0 0 1000 1000" className="w-full h-full" aria-label="Dark ink squircle app icon">
+                          {compiled.pathD && <path d={compiled.pathD} fill="#ffffff" fillRule="evenodd" />}
+                        </svg>
+                      </div>
+                      <span className="text-xs text-neutral-500">Dark Ink</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Wordmark Lockup */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-neutral-600">4. Wordmark Lockup</span>
                     <button
-                      key={sw.hex}
                       type="button"
-                      onClick={() => commitDoc({ ...doc, fgColor: sw.hex })}
-                      title={`${sw.label} (${sw.hex})`}
-                      className={`t-press inline-flex items-center gap-2 px-3 min-h-[48px] rounded-md border text-xs font-medium ${
-                        doc.fgColor.toLowerCase() === sw.hex.toLowerCase()
-                          ? 'border-neutral-900 bg-neutral-100 text-neutral-900'
-                          : 'border-neutral-200 bg-surface text-neutral-700 hover:bg-neutral-50'
+                      disabled={!previewFontFamily}
+                      onClick={() => setUseFontGenFont((v) => !v)}
+                      className={`t-press px-2.5 min-h-[34px] rounded-sm border text-xs font-medium transition-colors disabled:opacity-45 ${
+                        useFontGenFont && previewFontFamily
+                          ? 'bg-neutral-900 text-neutral-50 border-neutral-900'
+                          : 'bg-surface-subtle text-neutral-700 border-neutral-200 hover:bg-neutral-100'
                       }`}
                     >
-                      <span
-                        className="w-4 h-4 rounded-full border border-black/15 shrink-0"
-                        style={{ backgroundColor: sw.hex }}
-                        aria-hidden="true"
-                      />
-                      <span>{sw.label}</span>
+                      {useFontGenFont && previewFontFamily ? 'FontGen Font' : 'Editorial Sans'}
                     </button>
-                  ))}
-                  <label className="inline-flex items-center gap-2 px-3 min-h-[48px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 cursor-pointer">
-                    <input
-                      type="color"
-                      value={doc.fgColor}
-                      onChange={(e) => commitDoc({ ...doc, fgColor: e.target.value })}
-                      className="w-6 h-6 border-0 bg-transparent cursor-pointer"
-                      aria-label="Custom brand color"
-                    />
-                    <span>Custom</span>
-                  </label>
-                </div>
-              </div>
-            </div>
-          </Disclosure>
-        </div>
-      </section>
-
-      {/* RIGHT COLUMN — Live Best-Practice Stress Tests & Clean SVG Export */}
-      <aside className="space-y-5 min-w-0 lg:sticky lg:top-20" aria-label="Logo Stress Tests and Export">
-        {/* Stress Tests Card */}
-        <section className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 p-5 space-y-5">
-          <div>
-            <h2 className="text-base font-bold text-neutral-900 leading-tight tracking-tight">
-              Live Stress Tests
-            </h2>
-            <p className="text-xs text-neutral-500 mt-0.5">
-              Silhouette, 16px favicon, squircle icon &amp; reduction checks
-            </p>
-          </div>
-
-          {/* 1. Silhouette Test */}
-          <div className="space-y-2">
-            <span className="block text-xs font-medium text-neutral-600">1. Silhouette Test (B&amp;W)</span>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="aspect-square rounded-md border border-neutral-200 bg-white p-4 flex items-center justify-center">
-                <svg viewBox="0 0 1000 1000" className="w-full h-full max-w-[96px] max-h-[96px]" aria-label="Black on white silhouette">
-                  {compiled.pathD && <path d={compiled.pathD} fill="#000000" fillRule="evenodd" />}
-                </svg>
-              </div>
-              <div className="aspect-square rounded-md border border-neutral-800 bg-neutral-900 p-4 flex items-center justify-center">
-                <svg viewBox="0 0 1000 1000" className="w-full h-full max-w-[96px] max-h-[96px]" aria-label="White on ink silhouette">
-                  {compiled.pathD && <path d={compiled.pathD} fill="#ffffff" fillRule="evenodd" />}
-                </svg>
-              </div>
-            </div>
-          </div>
-
-          {/* 2. Favicon Test */}
-          <div className="space-y-2">
-            <span className="block text-xs font-medium text-neutral-600">2. Favicon Test (16px &amp; 32px)</span>
-            <div className="flex flex-wrap items-center gap-3 p-3 rounded-md bg-neutral-100 border border-neutral-200">
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-t-md bg-surface border border-neutral-200 shadow-elevation-1 min-w-0 max-w-full">
-                <svg viewBox="0 0 1000 1000" width={16} height={16} className="w-4 h-4 shrink-0" aria-hidden="true">
-                  {compiled.pathD && <path d={compiled.pathD} fill={doc.fgColor} fillRule="evenodd" />}
-                </svg>
-                <span className="text-xs font-medium text-neutral-800 truncate max-w-[130px]">
-                  {wordmarkText || doc.name}
-                </span>
-              </div>
-              <div className="inline-flex items-center gap-2 ml-auto">
-                <span className="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface border border-neutral-200">
-                  <svg viewBox="0 0 1000 1000" width={32} height={32} className="w-7 h-7" aria-hidden="true">
-                    {compiled.pathD && <path d={compiled.pathD} fill={doc.fgColor} fillRule="evenodd" />}
-                  </svg>
-                </span>
-                <span className="text-xs text-neutral-500">32px</span>
-              </div>
-            </div>
-          </div>
-
-          {/* 3. App Icon (28% Squircle) */}
-          <div className="space-y-2">
-            <span className="block text-xs font-medium text-neutral-600">3. App Icon (28% Squircle)</span>
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className="w-16 h-16 rounded-squircle shadow-elevation-2 p-2.5 flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: doc.fgColor }}
-                >
-                  <svg viewBox="0 0 1000 1000" className="w-full h-full" aria-label="Brand color squircle app icon">
-                    {compiled.pathD && <path d={compiled.pathD} fill={brandIconFg} fillRule="evenodd" />}
-                  </svg>
-                </div>
-                <span className="text-xs text-neutral-500">Brand</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <div className="w-16 h-16 rounded-squircle bg-neutral-900 shadow-elevation-2 p-2.5 flex items-center justify-center shrink-0">
-                  <svg viewBox="0 0 1000 1000" className="w-full h-full" aria-label="Dark ink squircle app icon">
-                    {compiled.pathD && <path d={compiled.pathD} fill="#ffffff" fillRule="evenodd" />}
-                  </svg>
-                </div>
-                <span className="text-xs text-neutral-500">Dark Ink</span>
-              </div>
-            </div>
-          </div>
-
-          {/* 4. Wordmark Lockup */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="logo-wordmark-input" className="text-xs font-medium text-neutral-600">
-                4. Wordmark Lockup
-              </label>
-              <button
-                type="button"
-                disabled={!previewFontFamily}
-                onClick={() => setUseFontGenFont((v) => !v)}
-                className={`t-press px-2.5 min-h-[36px] rounded-sm border text-xs font-medium transition-colors disabled:opacity-45 ${
-                  useFontGenFont && previewFontFamily
-                    ? 'bg-neutral-900 text-neutral-50 border-neutral-900'
-                    : 'bg-surface-subtle text-neutral-700 border-neutral-200 hover:bg-neutral-100'
-                }`}
-              >
-                {useFontGenFont && previewFontFamily ? 'FontGen Font' : 'Editorial Sans'}
-              </button>
-            </div>
-            <div className="p-4 rounded-md border border-neutral-200 bg-surface-subtle flex items-center gap-3.5 overflow-hidden">
-              <svg viewBox="0 0 1000 1000" className="w-10 h-10 shrink-0" aria-hidden="true">
-                {compiled.pathD && <path d={compiled.pathD} fill={doc.fgColor} fillRule="evenodd" />}
-              </svg>
-              <span
-                className="text-2xl font-bold text-neutral-900 tracking-tight truncate"
-                style={{
-                  fontFamily:
-                    useFontGenFont && previewFontFamily ? `'${previewFontFamily}', var(--font-base)` : 'var(--font-base)',
-                }}
-              >
-                {wordmarkText || doc.name}
-              </span>
-            </div>
-            <input
-              id="logo-wordmark-input"
-              type="text"
-              value={wordmarkText}
-              onChange={(e) => {
-                setWordmarkEdited(true);
-                setWordmarkText(e.target.value);
-              }}
-              placeholder="Brand name"
-              className="w-full min-h-[48px] px-3 rounded-md border border-neutral-200 bg-surface text-sm text-neutral-900 focus:border-neutral-400"
-            />
-          </div>
-
-          {/* 5. Reduction & Health Checks */}
-          <div className="space-y-2 pt-1 border-t border-neutral-200">
-            <span className="block text-xs font-medium text-neutral-600">5. Reduction &amp; Health Checks</span>
-            <ul className="space-y-2">
-              {compiled.checks.map((chk) => (
-                <li key={chk.label} className="flex items-start gap-2.5 text-xs">
-                  {chk.passed ? (
-                    <span className="mt-0.5 text-emerald-700 shrink-0" aria-hidden="true">
-                      <CheckIcon className="w-4 h-4" />
-                    </span>
-                  ) : (
-                    <span className="mt-0.5 text-amber-600 shrink-0" aria-hidden="true">
-                      <AlertIcon className="w-4 h-4" />
-                    </span>
-                  )}
-                  <div className="min-w-0">
-                    <span className="font-medium text-neutral-900">{chk.label}</span>
-                    <span className="block text-neutral-500">{chk.detail}</span>
                   </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
+                  <div className="p-3.5 rounded-md border border-neutral-200 bg-surface-subtle flex items-center gap-3 overflow-hidden">
+                    <svg viewBox="0 0 1000 1000" className="w-9 h-9 shrink-0" aria-hidden="true">
+                      {compiled.pathD && <path d={compiled.pathD} fill={doc.fgColor} fillRule="evenodd" />}
+                    </svg>
+                    <span
+                      className="text-xl font-bold text-neutral-900 tracking-tight truncate"
+                      style={{
+                        fontFamily:
+                          useFontGenFont && previewFontFamily ? `'${previewFontFamily}', var(--font-base)` : 'var(--font-base)',
+                      }}
+                    >
+                      {wordmarkText || doc.name}
+                    </span>
+                  </div>
+                </div>
 
-        {/* Clean SVG Export Card */}
-        <section className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-neutral-900 leading-tight tracking-tight">
-              Clean SVG Export
-            </h2>
-            <div
-              className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
-              role="group"
-              aria-label="Export color variant"
-            >
-              {(
-                [
-                  { id: 'brand', label: 'Brand' },
-                  { id: 'black', label: 'Black' },
-                  { id: 'white', label: 'White' },
-                ] as const
-              ).map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => setExportVariant(v.id)}
-                  aria-pressed={exportVariant === v.id}
-                  className={`t-press px-2.5 min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
-                    exportVariant === v.id
-                      ? 'bg-neutral-900 text-neutral-50'
-                      : 'text-neutral-600 hover:text-neutral-900'
-                  }`}
-                >
-                  {v.label}
-                </button>
-              ))}
-            </div>
-          </div>
+                {/* 5. Reduction & Health Checks */}
+                <div className="space-y-2 pt-3 border-t border-neutral-200">
+                  <span className="block text-xs font-medium text-neutral-600">5. Reduction &amp; Health Checks</span>
+                  <ul className="space-y-2">
+                    {compiled.checks.map((chk) => (
+                      <li key={chk.label} className="flex items-start gap-2.5 text-xs">
+                        {chk.passed ? (
+                          <span className="mt-0.5 text-emerald-700 shrink-0" aria-hidden="true">
+                            <CheckIcon className="w-4 h-4" />
+                          </span>
+                        ) : (
+                          <span className="mt-0.5 text-amber-600 shrink-0" aria-hidden="true">
+                            <AlertIcon className="w-4 h-4" />
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <span className="font-medium text-neutral-900">{chk.label}</span>
+                          <span className="block text-neutral-500">{chk.detail}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
 
-          <button
-            type="button"
-            disabled={!compiled.pathD}
-            onClick={handleCopySvg}
-            className="t-press w-full min-h-[48px] px-4 rounded-md bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium inline-flex items-center justify-center gap-2 shadow-elevation-1 disabled:opacity-45 disabled:pointer-events-none"
-          >
-            {copiedSvg ? (
-              <>
-                <CheckIcon className="w-4 h-4 t-success-check" />
-                <span>Copied SVG!</span>
-              </>
-            ) : (
-              <>
-                <CopyIcon className="w-4 h-4" />
-                <span>Copy Clean SVG</span>
-              </>
+                {/* Clean SVG & Favicon Export */}
+                <div className="space-y-3 pt-4 border-t border-neutral-200">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-neutral-900 leading-tight tracking-tight">
+                      Clean SVG Export
+                    </h2>
+                    <div
+                      className="inline-flex items-center p-0.5 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
+                      role="group"
+                      aria-label="Export color variant"
+                    >
+                      {(
+                        [
+                          { id: 'brand', label: 'Brand' },
+                          { id: 'black', label: 'Black' },
+                          { id: 'white', label: 'White' },
+                        ] as const
+                      ).map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setExportVariant(v.id)}
+                          aria-pressed={exportVariant === v.id}
+                          className={`t-press px-2 min-h-[36px] rounded-sm text-xs font-medium transition-colors ${
+                            exportVariant === v.id
+                              ? 'bg-neutral-900 text-neutral-50'
+                              : 'text-neutral-600 hover:text-neutral-900'
+                          }`}
+                        >
+                          {v.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!compiled.pathD}
+                    onClick={handleCopySvg}
+                    className="t-press w-full min-h-[44px] px-4 rounded-md bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium inline-flex items-center justify-center gap-2 shadow-elevation-1 disabled:opacity-45 disabled:pointer-events-none"
+                  >
+                    {copiedSvg ? (
+                      <>
+                        <CheckIcon className="w-4 h-4 t-success-check" />
+                        <span>Copied SVG!</span>
+                      </>
+                    ) : (
+                      <>
+                        <CopyIcon className="w-4 h-4" />
+                        <span>Copy Clean SVG</span>
+                      </>
+                    )}
+                  </button>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={!compiled.pathD}
+                      onClick={handleDownloadSvg}
+                      className="t-press min-h-[44px] px-3 rounded-md border border-neutral-300 bg-surface hover:bg-neutral-50 text-xs font-medium text-neutral-900 inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none"
+                    >
+                      <DownloadIcon className="w-4 h-4 shrink-0" />
+                      <span>Download .svg</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!compiled.pathD}
+                      onClick={handleCopyFavicon}
+                      className="t-press min-h-[44px] px-3 rounded-md border border-neutral-300 bg-surface hover:bg-neutral-50 text-xs font-medium text-neutral-900 inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none"
+                    >
+                      {copiedFavicon ? (
+                        <>
+                          <CheckIcon className="w-4 h-4 text-emerald-700 t-success-check shrink-0" />
+                          <span>Copied!</span>
+                        </>
+                      ) : (
+                        <>
+                          <CopyIcon className="w-4 h-4 shrink-0" />
+                          <span>Favicon &lt;link&gt;</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
             )}
-          </button>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              disabled={!compiled.pathD}
-              onClick={handleDownloadSvg}
-              className="t-press min-h-[48px] px-3 rounded-md border border-neutral-300 bg-surface hover:bg-neutral-50 text-xs font-medium text-neutral-900 inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none"
-            >
-              <DownloadIcon className="w-4 h-4 shrink-0" />
-              <span>Download .svg</span>
-            </button>
-            <button
-              type="button"
-              disabled={!compiled.pathD}
-              onClick={handleCopyFavicon}
-              className="t-press min-h-[48px] px-3 rounded-md border border-neutral-300 bg-surface hover:bg-neutral-50 text-xs font-medium text-neutral-900 inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none"
-            >
-              {copiedFavicon ? (
-                <>
-                  <CheckIcon className="w-4 h-4 text-emerald-700 t-success-check shrink-0" />
-                  <span>Copied!</span>
-                </>
-              ) : (
-                <>
-                  <CopyIcon className="w-4 h-4 shrink-0" />
-                  <span>Favicon &lt;link&gt;</span>
-                </>
-              )}
-            </button>
           </div>
-
-          <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-neutral-200">
-            <button
-              type="button"
-              disabled={!compiled.pathD}
-              onClick={handleSaveToLibrary}
-              className="t-press min-h-[48px] px-3 rounded-md border border-neutral-300 bg-surface hover:bg-neutral-50 text-xs font-medium text-neutral-900 inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none"
-            >
-              {savedToLib ? (
-                <>
-                  <CheckIcon className="w-4 h-4 text-emerald-700 t-success-check shrink-0" />
-                  <span>Saved!</span>
-                </>
-              ) : (
-                <>
-                  <SaveIcon className="w-4 h-4 shrink-0" />
-                  <span>Save to Library</span>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              disabled={!compiled.pathD || !onOpenBrandKit}
-              onClick={handleOpenBrandKit}
-              className="t-press min-h-[48px] px-3 rounded-md bg-neutral-900 hover:bg-neutral-800 text-neutral-50 text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none"
-            >
-              <BrandKitIcon className="w-4 h-4 shrink-0" />
-              <span>Open in Brand Kit</span>
-            </button>
-          </div>
-        </section>
+        </div>
       </aside>
       </div>
     </div>

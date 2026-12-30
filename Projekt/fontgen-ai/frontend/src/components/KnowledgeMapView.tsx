@@ -526,6 +526,7 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
   const [selected, setSelected] = useState<{ category: KnowledgeCategory; doc: KnowledgeDoc } | null>(null);
 
   // Ask AI Chapter Navigator state
+  const [askAiOpen, setAskAiOpen] = useState(false);
   const [aiQuestion, setAiQuestion] = useState('');
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
@@ -553,12 +554,15 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
   );
   const hasFittedOnce = useRef(false);
 
-  // Keyboard shortcuts: / focuses search, Ctrl/Cmd+K focuses Ask AI
+  // Keyboard shortcuts: / focuses search, Ctrl/Cmd+K reveals & focuses Ask AI
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        aiInputRef.current?.focus();
+        setAskAiOpen(true);
+        requestAnimationFrame(() => {
+          aiInputRef.current?.focus();
+        });
         return;
       }
       if (e.key === '/' && !isEditableTarget(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -838,29 +842,22 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
   // Loading state
   if (isLoading) {
     return (
-      <div className="space-y-5" aria-busy="true" aria-label="Loading repository knowledge map">
-        <div className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-2">
-              <div className="skeleton h-7 w-64" />
-              <div className="skeleton h-4 w-80 max-w-full" />
-            </div>
-            <div className="skeleton h-12 w-52" />
-          </div>
-          <div className="flex flex-wrap gap-3 pt-2 border-t border-neutral-200">
-            <div className="skeleton h-12 flex-1 min-w-[220px]" />
-            <div className="skeleton h-12 w-56" />
-          </div>
+      <div className="space-y-3" aria-busy="true" aria-label="Loading repository knowledge map">
+        <div className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-2.5 flex flex-wrap items-center gap-2">
+          <div className="skeleton h-11 flex-1 min-w-[200px]" />
+          <div className="skeleton h-11 w-28" />
+          <div className="skeleton h-11 w-32" />
+          <div className="skeleton h-11 w-36" />
         </div>
-        <div className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-6 grid grid-cols-1 md:grid-cols-3 gap-4 min-h-[420px]">
+        <div className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-6 grid grid-cols-1 md:grid-cols-3 gap-4 min-h-[560px] h-[75svh]">
           <div className="skeleton h-32 self-center" />
-          <div className="space-y-3">
+          <div className="space-y-3 self-center">
             <div className="skeleton h-20" />
             <div className="skeleton h-20" />
             <div className="skeleton h-20" />
             <div className="skeleton h-20" />
           </div>
-          <div className="space-y-3">
+          <div className="space-y-3 self-center">
             <div className="skeleton h-16" />
             <div className="skeleton h-16" />
             <div className="skeleton h-16" />
@@ -913,244 +910,13 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
   const totalMatches = filteredCategories.reduce((acc, c) => acc + c.docs.length, 0);
 
   return (
-    <div className="space-y-4">
-      {/* Top Command Bar */}
-      <section
-        className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-4 sm:p-5 space-y-4"
-        aria-label="Knowledge Map Controls"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl sm:text-2xl font-bold text-neutral-900 tracking-tight leading-tight">
-                Repository Knowledge Map
-              </h1>
-              <span className="inline-flex items-center px-2.5 py-1 rounded-pill bg-neutral-100 border border-neutral-200 text-xs font-medium text-neutral-600">
-                {stats.documents} guides · {stats.sections} sections · {formatTokenCount(stats.estimatedTokens)} · excludes FontGen
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-neutral-600">
-              Explore all brand &amp; web principles by folder, inspect sections progressively, or copy the full AI-ready context in one click.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopyFullContext}
-              disabled={copyFullState === 'loading'}
-              className="t-press inline-flex items-center gap-2 px-4 min-h-[48px] rounded-md bg-primary-600 hover:bg-primary-700 disabled:opacity-70 text-white text-sm font-medium shadow-elevation-1"
-            >
-              {copyFullState === 'copied' ? (
-                <>
-                  <CheckIcon className="w-4 h-4 t-success-check shrink-0" />
-                  <span>Copied {formatTokenCount(stats.estimatedTokens)}</span>
-                </>
-              ) : copyFullState === 'loading' ? (
-                <>
-                  <span className="spinner !w-4 !h-4 !border-white/30 !border-t-white" aria-hidden="true" />
-                  <span>Preparing context…</span>
-                </>
-              ) : copyFullState === 'error' ? (
-                <>
-                  <AlertIcon className="w-4 h-4 shrink-0" />
-                  <span>Copy failed — retry</span>
-                </>
-              ) : (
-                <>
-                  <CopyIcon className="w-4 h-4 shrink-0" />
-                  <span>Copy Repo Context</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Ask AI Chapter Navigator Bar */}
-        <div className="pt-3 border-t border-neutral-200 space-y-2.5">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!ai && !aiQuestion.trim()) {
-                onConnect();
-                return;
-              }
-              void runAiQuestion(aiQuestion);
-            }}
-            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
-            aria-label="Ask AI Chapter Navigator"
-          >
-            <div className="relative flex-1 min-w-[220px]">
-              <SparkIcon className="w-4 h-4 text-primary-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={aiInputRef}
-                type="text"
-                value={aiQuestion}
-                onChange={(e) => setAiQuestion(e.target.value)}
-                placeholder="Ask AI about any principle, rule or UX pattern…"
-                aria-label="Ask AI about any principle, rule or UX pattern"
-                disabled={aiBusy}
-                className="w-full min-h-[48px] pl-10 pr-12 rounded-md border border-neutral-300 bg-surface-subtle text-sm text-neutral-900 placeholder:text-neutral-500 focus:bg-surface focus:border-primary-600 disabled:opacity-70 transition-colors"
-              />
-              {!aiQuestion && !aiBusy && (
-                <kbd
-                  aria-hidden="true"
-                  className="hidden sm:inline-flex pointer-events-none items-center px-1.5 py-0.5 rounded border border-neutral-300 bg-surface font-mono text-[11px] text-neutral-500 absolute right-3 top-1/2 -translate-y-1/2 leading-none"
-                >
-                  ⌘K
-                </kbd>
-              )}
-              {aiQuestion && !aiBusy && (
-                <button
-                  type="button"
-                  onClick={() => setAiQuestion('')}
-                  aria-label="Clear AI question"
-                  className="t-press absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-md flex items-center justify-center text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200/70"
-                >
-                  <CloseIcon className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={aiBusy || (Boolean(ai) && !aiQuestion.trim())}
-              className="t-press shrink-0 inline-flex items-center justify-center gap-2 px-4 min-h-[48px] rounded-md bg-neutral-900 hover:bg-neutral-800 disabled:opacity-60 text-neutral-50 text-sm font-medium shadow-elevation-1 transition-colors"
-            >
-              {aiBusy ? (
-                <>
-                  <span className="spinner !w-4 !h-4 !border-white/30 !border-t-white" aria-hidden="true" />
-                  <span>Searching knowledge map…</span>
-                </>
-              ) : ai ? (
-                <>
-                  <SendIcon className="w-4 h-4 shrink-0" />
-                  <span>Ask AI</span>
-                </>
-              ) : (
-                <>
-                  <SparkIcon className="w-4 h-4 shrink-0" />
-                  <span>{aiQuestion.trim() ? 'Ask AI · Connect key' : 'Connect AI key'}</span>
-                </>
-              )}
-            </button>
-          </form>
-
-          {/* Example chips when no AI answer is open */}
-          {!aiResult && !aiBusy && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-neutral-500 mr-1">Try:</span>
-              {AI_EXAMPLE_CHIPS.map((example) => (
-                <button
-                  key={example}
-                  type="button"
-                  onClick={() => void runAiQuestion(example)}
-                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-pill border border-neutral-200 bg-surface-subtle hover:bg-neutral-100 hover:border-neutral-300 text-xs font-medium text-neutral-700 hover:text-neutral-900 transition-colors"
-                >
-                  <SparkIcon className="w-3 h-3 text-primary-600 shrink-0" />
-                  <span>{example}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Inline loading status */}
-          {aiBusy && (
-            <div
-              className="flex items-center gap-2.5 text-xs text-neutral-600 px-1"
-              role="status"
-              aria-live="polite"
-            >
-              <span className="spinner !w-3.5 !h-3.5" aria-hidden="true" />
-              <span>Searching knowledge map…</span>
-            </div>
-          )}
-
-          {/* AI error banner */}
-          {aiError && (
-            <div
-              className="t-shake flex items-start justify-between gap-2.5 text-sm text-red-800 bg-red-50 border border-red-200 rounded-md p-3"
-              role="alert"
-            >
-              <div className="flex items-start gap-2.5 min-w-0">
-                <AlertIcon className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
-                <span className="min-w-0">{aiError}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAiError(null)}
-                aria-label="Dismiss AI error"
-                className="t-press shrink-0 w-8 h-8 rounded-md flex items-center justify-center text-red-700 hover:bg-red-100"
-              >
-                <CloseIcon className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-
-          {/* AI Answer Banner */}
-          {aiResult && !aiBusy && (
-            <div
-              className="t-panel-reveal bg-primary-50/60 border border-primary-200 rounded-md p-4 space-y-3"
-              role="region"
-              aria-label="AI Answer"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <span className="w-7 h-7 rounded-md bg-primary-600 text-white flex items-center justify-center shrink-0 mt-0.5">
-                    <SparkIcon className="w-4 h-4" />
-                  </span>
-                  <p className="text-sm text-neutral-900 leading-relaxed max-w-[65ch]">
-                    {aiResult.answer}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAiResult(null);
-                    setHighlightedDocId(null);
-                    setFocusedSectionId(null);
-                  }}
-                  aria-label="Dismiss AI answer"
-                  className="t-press shrink-0 w-10 h-10 rounded-md flex items-center justify-center text-neutral-600 hover:text-neutral-900 hover:bg-primary-100/70"
-                >
-                  <CloseIcon className="w-4 h-4" />
-                </button>
-              </div>
-
-              {(aiResult.primary || aiResult.related.length > 0) && (
-                <div className="flex flex-wrap items-center gap-2 pl-0 sm:pl-9">
-                  {aiResult.primary && (
-                    <button
-                      type="button"
-                      onClick={() => openMatch(aiResult.primary!)}
-                      className="t-press inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-md bg-primary-600 hover:bg-primary-700 text-white text-xs font-medium shadow-elevation-1 transition-colors"
-                    >
-                      <FileTextIcon className="w-3.5 h-3.5 shrink-0" />
-                      <span>{aiResult.primary.label}</span>
-                    </button>
-                  )}
-                  {aiResult.related.map((rel) => (
-                    <button
-                      key={`${rel.docId}:${rel.sectionId ?? ''}`}
-                      type="button"
-                      onClick={() => openMatch(rel)}
-                      className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-primary-200 bg-surface hover:bg-primary-50 text-neutral-900 text-xs font-medium transition-colors"
-                    >
-                      <ChevronRightIcon className="w-3.5 h-3.5 text-primary-700 shrink-0" />
-                      <span>{rel.label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Toolbar Row */}
-        <div className="pt-3 border-t border-neutral-200 flex flex-wrap items-center gap-2.5">
-          {/* Instant Search */}
-          <div className="relative flex-1 min-w-[220px]">
-            <SearchIcon className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+    <div className="space-y-3">
+      {/* Single Compact Top Bar */}
+      <section aria-label="Knowledge Map Controls" className="space-y-2.5">
+        <div className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 p-2.5 flex flex-wrap items-center gap-2">
+          {/* Search Input */}
+          <div className="relative flex-1 min-w-[200px]">
+            <SearchIcon className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               ref={searchInputRef}
               type="search"
@@ -1158,12 +924,12 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search guides, folders, or H2 sections…"
               aria-label="Search repository guides"
-              className="w-full min-h-[48px] pl-10 pr-11 rounded-md border border-neutral-300 bg-surface-subtle text-sm text-neutral-900 placeholder:text-neutral-500 focus:bg-surface focus:border-neutral-900 transition-colors"
+              className="w-full min-h-[44px] pl-9 pr-10 rounded-md border border-neutral-200 bg-surface-subtle text-sm text-neutral-900 placeholder:text-neutral-500 focus:bg-surface focus:border-neutral-900 transition-colors"
             />
             {!query && (
               <kbd
                 aria-hidden="true"
-                className="hidden sm:inline-flex pointer-events-none items-center px-1.5 py-0.5 rounded border border-neutral-300 bg-surface font-mono text-[11px] text-neutral-500 absolute right-3 top-1/2 -translate-y-1/2 leading-none"
+                className="hidden sm:inline-flex pointer-events-none items-center px-1.5 py-0.5 rounded border border-neutral-300 bg-surface font-mono text-[11px] text-neutral-500 absolute right-2.5 top-1/2 -translate-y-1/2 leading-none"
               >
                 /
               </kbd>
@@ -1173,16 +939,53 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Clear search"
-                className="t-press absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-md flex items-center justify-center text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200/70"
+                className="t-press absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 rounded-md flex items-center justify-center text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200/70"
               >
                 <CloseIcon className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          {/* View Switcher */}
+          {/* Ask AI Toggle Pill */}
+          <button
+            type="button"
+            onClick={() => {
+              setAskAiOpen((prev) => {
+                const next = !prev;
+                if (next) {
+                  requestAnimationFrame(() => aiInputRef.current?.focus());
+                }
+                return next;
+              });
+            }}
+            aria-expanded={askAiOpen}
+            className={`t-press shrink-0 inline-flex items-center gap-2 px-3.5 min-h-[44px] rounded-md border text-xs font-medium transition-colors ${
+              askAiOpen || aiResult
+                ? 'bg-neutral-900 border-neutral-900 text-neutral-50 shadow-elevation-1'
+                : 'bg-surface-subtle border-neutral-200 hover:bg-neutral-100 hover:border-neutral-300 text-neutral-800'
+            }`}
+          >
+            <SparkIcon
+              className={`w-4 h-4 shrink-0 ${
+                askAiOpen || aiResult ? 'text-primary-400' : 'text-primary-600'
+              }`}
+            />
+            <span>Ask AI</span>
+            <kbd
+              aria-hidden="true"
+              className={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded font-mono text-[10px] leading-none border ${
+                askAiOpen || aiResult
+                  ? 'border-neutral-700 bg-neutral-800 text-neutral-300'
+                  : 'border-neutral-300 bg-surface text-neutral-500'
+              }`}
+            >
+              ⌘K
+            </kbd>
+          </button>
+
+          {/* View Toggle: Map / List */}
           <div
-            className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1"
+            className="inline-flex items-center p-0.5 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5 shrink-0"
             role="group"
             aria-label="Display mode"
           >
@@ -1190,78 +993,240 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
               type="button"
               onClick={() => setDisplayMode('mindmap')}
               aria-pressed={displayMode === 'mindmap'}
-              className={`t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md text-xs font-medium ${
+              className={`t-press inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-[5px] text-xs font-medium transition-colors ${
                 displayMode === 'mindmap'
                   ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
                   : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
               }`}
             >
               <MindmapIcon className="w-4 h-4" />
-              <span>Mindmap</span>
+              <span>Map</span>
             </button>
             <button
               type="button"
               onClick={() => setDisplayMode('directory')}
               aria-pressed={displayMode === 'directory'}
-              className={`t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md text-xs font-medium ${
+              className={`t-press inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-[5px] text-xs font-medium transition-colors ${
                 displayMode === 'directory'
                   ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
                   : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
               }`}
             >
               <ListTreeIcon className="w-4 h-4" />
-              <span>Directory</span>
+              <span>List</span>
             </button>
           </div>
 
-          {/* Mindmap Controls */}
-          {displayMode === 'mindmap' && (
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Mindmap controls">
+          {/* Primary CTA: Copy Context */}
+          <button
+            type="button"
+            onClick={handleCopyFullContext}
+            disabled={copyFullState === 'loading'}
+            title={`Copy full repo context (${formatTokenCount(stats.estimatedTokens)} · excludes FontGen)`}
+            className="t-press shrink-0 inline-flex items-center gap-2 px-4 min-h-[44px] rounded-md bg-primary-600 hover:bg-primary-700 disabled:opacity-70 text-white text-xs sm:text-sm font-medium shadow-elevation-1 transition-colors"
+          >
+            {copyFullState === 'copied' ? (
+              <>
+                <CheckIcon className="w-4 h-4 t-success-check shrink-0" />
+                <span className="t-success-check">Copied {formatTokenCount(stats.estimatedTokens)}</span>
+              </>
+            ) : copyFullState === 'loading' ? (
+              <>
+                <span className="spinner !w-4 !h-4 !border-white/30 !border-t-white" aria-hidden="true" />
+                <span>Preparing…</span>
+              </>
+            ) : copyFullState === 'error' ? (
+              <>
+                <AlertIcon className="w-4 h-4 shrink-0" />
+                <span>Retry copy</span>
+              </>
+            ) : (
+              <>
+                <CopyIcon className="w-4 h-4 shrink-0" />
+                <span>Copy Context</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Progressive Disclosure: Compact Inline Ask AI Drawer */}
+        {askAiOpen && (
+          <div className="t-panel-reveal bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 p-3 space-y-2.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!ai && !aiQuestion.trim()) {
+                  onConnect();
+                  return;
+                }
+                void runAiQuestion(aiQuestion);
+              }}
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+              aria-label="Ask AI Chapter Navigator"
+            >
+              <div className="relative flex-1 min-w-[200px]">
+                <SparkIcon className="w-4 h-4 text-primary-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={aiInputRef}
+                  type="text"
+                  value={aiQuestion}
+                  onChange={(e) => setAiQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && !selected) {
+                      e.stopPropagation();
+                      setAskAiOpen(false);
+                    }
+                  }}
+                  placeholder="Ask AI about any principle, rule or UX pattern…"
+                  aria-label="Ask AI about any principle, rule or UX pattern"
+                  disabled={aiBusy}
+                  className="w-full min-h-[44px] pl-9 pr-10 rounded-md border border-neutral-300 bg-surface-subtle text-sm text-neutral-900 placeholder:text-neutral-500 focus:bg-surface focus:border-primary-600 disabled:opacity-70 transition-colors"
+                />
+                {aiQuestion && !aiBusy && (
+                  <button
+                    type="button"
+                    onClick={() => setAiQuestion('')}
+                    aria-label="Clear AI question"
+                    className="t-press absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 rounded-md flex items-center justify-center text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200/70"
+                  >
+                    <CloseIcon className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
               <button
-                type="button"
-                onClick={expandAll}
-                className="t-press px-3 min-h-[48px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 text-xs font-medium text-neutral-700"
+                type="submit"
+                disabled={aiBusy || (Boolean(ai) && !aiQuestion.trim())}
+                className="t-press shrink-0 inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-md bg-neutral-900 hover:bg-neutral-800 disabled:opacity-60 text-neutral-50 text-xs sm:text-sm font-medium shadow-elevation-1 transition-colors"
               >
-                Expand all
+                {aiBusy ? (
+                  <>
+                    <span className="spinner !w-4 !h-4 !border-white/30 !border-t-white" aria-hidden="true" />
+                    <span>Searching…</span>
+                  </>
+                ) : ai ? (
+                  <>
+                    <SendIcon className="w-4 h-4 shrink-0" />
+                    <span>Ask AI</span>
+                  </>
+                ) : (
+                  <>
+                    <SparkIcon className="w-4 h-4 shrink-0" />
+                    <span>{aiQuestion.trim() ? 'Ask AI · Connect key' : 'Connect AI key'}</span>
+                  </>
+                )}
               </button>
+            </form>
+
+            {!aiResult && !aiBusy && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-neutral-500 mr-1">Try:</span>
+                {AI_EXAMPLE_CHIPS.map((example) => (
+                  <button
+                    key={example}
+                    type="button"
+                    onClick={() => void runAiQuestion(example)}
+                    className="t-press inline-flex items-center gap-1.5 px-3 min-h-[34px] rounded-pill border border-neutral-200 bg-surface-subtle hover:bg-neutral-100 hover:border-neutral-300 text-xs font-medium text-neutral-700 hover:text-neutral-900 transition-colors"
+                  >
+                    <SparkIcon className="w-3 h-3 text-primary-600 shrink-0" />
+                    <span>{example}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Inline AI Loading Status */}
+        {aiBusy && (
+          <div
+            className="flex items-center gap-2.5 text-xs text-neutral-600 px-3 py-2 bg-surface border border-neutral-200 rounded-md"
+            role="status"
+            aria-live="polite"
+          >
+            <span className="spinner !w-3.5 !h-3.5" aria-hidden="true" />
+            <span>Searching knowledge map…</span>
+          </div>
+        )}
+
+        {/* AI Error Banner */}
+        {aiError && (
+          <div
+            className="t-shake flex items-start justify-between gap-2.5 text-sm text-red-800 bg-red-50 border border-red-200 rounded-md p-3"
+            role="alert"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <AlertIcon className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
+              <span className="min-w-0">{aiError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAiError(null)}
+              aria-label="Dismiss AI error"
+              className="t-press shrink-0 w-8 h-8 rounded-md flex items-center justify-center text-red-700 hover:bg-red-100"
+            >
+              <CloseIcon className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* AI Answer Banner */}
+        {aiResult && !aiBusy && (
+          <div
+            className="t-panel-reveal bg-primary-50/60 border border-primary-200 rounded-lg p-4 space-y-3"
+            role="region"
+            aria-label="AI Answer"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <span className="w-7 h-7 rounded-md bg-primary-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                  <SparkIcon className="w-4 h-4" />
+                </span>
+                <p className="text-sm text-neutral-900 leading-relaxed max-w-[65ch]">
+                  {aiResult.answer}
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={collapseAll}
-                className="t-press px-3 min-h-[48px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 text-xs font-medium text-neutral-700"
+                onClick={() => {
+                  setAiResult(null);
+                  setHighlightedDocId(null);
+                  setFocusedSectionId(null);
+                }}
+                aria-label="Dismiss AI answer"
+                className="t-press shrink-0 w-10 h-10 rounded-md flex items-center justify-center text-neutral-600 hover:text-neutral-900 hover:bg-primary-100/70"
               >
-                Collapse all
-              </button>
-              <button
-                type="button"
-                onClick={() => zoomBy(-0.15)}
-                aria-label="Zoom out"
-                title="Zoom out"
-                className="t-press w-12 min-h-[48px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 text-neutral-700 flex items-center justify-center"
-              >
-                <ZoomOutIcon className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => zoomBy(0.15)}
-                aria-label="Zoom in"
-                title="Zoom in"
-                className="t-press w-12 min-h-[48px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 text-neutral-700 flex items-center justify-center"
-              >
-                <ZoomInIcon className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => fitToViewport(layout)}
-                aria-label="Fit mindmap to view"
-                title="Fit to view"
-                className="t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 text-xs font-medium text-neutral-700"
-              >
-                <MaximizeIcon className="w-4 h-4" />
-                <span>Fit</span>
+                <CloseIcon className="w-4 h-4" />
               </button>
             </div>
-          )}
-        </div>
+
+            {(aiResult.primary || aiResult.related.length > 0) && (
+              <div className="flex flex-wrap items-center gap-2 pl-0 sm:pl-9">
+                {aiResult.primary && (
+                  <button
+                    type="button"
+                    onClick={() => openMatch(aiResult.primary!)}
+                    className="t-press inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-md bg-primary-600 hover:bg-primary-700 text-white text-xs font-medium shadow-elevation-1 transition-colors"
+                  >
+                    <FileTextIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{aiResult.primary.label}</span>
+                  </button>
+                )}
+                {aiResult.related.map((rel) => (
+                  <button
+                    key={`${rel.docId}:${rel.sectionId ?? ''}`}
+                    type="button"
+                    onClick={() => openMatch(rel)}
+                    className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-primary-200 bg-surface hover:bg-primary-50 text-neutral-900 text-xs font-medium transition-colors"
+                  >
+                    <ChevronRightIcon className="w-3.5 h-3.5 text-primary-700 shrink-0" />
+                    <span>{rel.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Empty Search State */}
@@ -1289,15 +1254,72 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
           className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 overflow-hidden relative"
           aria-label="Interactive Knowledge Mindmap"
         >
-          <div className="px-4 py-2.5 border-b border-neutral-200 bg-surface-subtle flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-600">
+          {/* Quiet Top-Left Stats Chip */}
+          <div
+            className="absolute top-3 left-3 z-10 pointer-events-none inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface/90 backdrop-blur-sm border border-neutral-200/90 text-xs font-medium text-neutral-600 shadow-elevation-1"
+            aria-live="polite"
+          >
             <span>
               {trimmedQuery
-                ? `Showing ${totalMatches} matching ${totalMatches === 1 ? 'guide' : 'guides'} across ${filteredCategories.length} ${filteredCategories.length === 1 ? 'folder' : 'folders'}.`
-                : 'Click a folder to expand its guides · Drag background to pan · Click any guide to inspect sections.'}
+                ? `${totalMatches} ${totalMatches === 1 ? 'guide' : 'guides'} · ${filteredCategories.length} ${filteredCategories.length === 1 ? 'folder' : 'folders'}`
+                : `${stats.documents} guides · ${stats.sections} sections`}
             </span>
-            <span className="font-mono text-[11px] text-neutral-500">
+          </div>
+
+          {/* Floating Bottom-Left Canvas Controls Pill (Miro / Excalidraw style) */}
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute bottom-3 left-3 z-10 inline-flex items-center gap-1 p-1 rounded-full bg-surface/95 backdrop-blur-sm border border-neutral-200 shadow-elevation-2"
+            role="group"
+            aria-label="Mindmap canvas controls"
+          >
+            <button
+              type="button"
+              onClick={() => zoomBy(-0.15)}
+              aria-label="Zoom out"
+              title="Zoom out"
+              className="t-press w-9 h-9 rounded-full hover:bg-neutral-100 text-neutral-700 hover:text-neutral-900 flex items-center justify-center transition-colors"
+            >
+              <ZoomOutIcon className="w-4 h-4" />
+            </button>
+            <span className="px-1.5 font-mono text-[11px] font-medium text-neutral-600 tabular-nums select-none min-w-[42px] text-center">
               {Math.round(transform.scale * 100)}%
             </span>
+            <button
+              type="button"
+              onClick={() => zoomBy(0.15)}
+              aria-label="Zoom in"
+              title="Zoom in"
+              className="t-press w-9 h-9 rounded-full hover:bg-neutral-100 text-neutral-700 hover:text-neutral-900 flex items-center justify-center transition-colors"
+            >
+              <ZoomInIcon className="w-4 h-4" />
+            </button>
+            <span className="w-px h-4 bg-neutral-200 mx-0.5" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => fitToViewport(layout)}
+              aria-label="Fit mindmap to view"
+              title="Fit to view"
+              className="t-press inline-flex items-center gap-1 px-2.5 h-9 rounded-full hover:bg-neutral-100 text-xs font-medium text-neutral-700 hover:text-neutral-900 transition-colors"
+            >
+              <MaximizeIcon className="w-3.5 h-3.5" />
+              <span>Fit</span>
+            </button>
+            <span className="w-px h-4 bg-neutral-200 mx-0.5 hidden sm:block" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={expandAll}
+              className="t-press hidden sm:inline-flex items-center px-2.5 h-9 rounded-full hover:bg-neutral-100 text-xs font-medium text-neutral-700 hover:text-neutral-900 transition-colors"
+            >
+              Expand all
+            </button>
+            <button
+              type="button"
+              onClick={collapseAll}
+              className="t-press hidden sm:inline-flex items-center px-2.5 h-9 rounded-full hover:bg-neutral-100 text-xs font-medium text-neutral-700 hover:text-neutral-900 transition-colors"
+            >
+              Collapse all
+            </button>
           </div>
 
           <div
@@ -1306,7 +1328,7 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
             onPointerCancel={handleCanvasPointerUp}
-            className={`relative w-full min-h-[540px] h-[68svh] overflow-hidden select-none touch-none ${
+            className={`relative w-full min-h-[560px] h-[75svh] overflow-hidden select-none touch-none ${
               dragging ? 'cursor-grabbing' : 'cursor-grab'
             }`}
             style={{
