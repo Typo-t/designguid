@@ -22,7 +22,9 @@ import {
   compileLogo,
   exportCleanSvg,
   exportFaviconSnippet,
+  flipShapesInPlace,
   getGridPoints,
+  mirrorShapesAcrossCanvas,
   snapToGrid,
 } from '../lib/logoEngine';
 import { SavedLogo, saveLogoToLibrary } from '../lib/brandStore';
@@ -34,6 +36,7 @@ import {
   ArrowUpIcon,
   BrandKitIcon,
   CheckIcon,
+  ChevronRightIcon,
   CircleIcon,
   CopyIcon,
   DownloadIcon,
@@ -96,15 +99,24 @@ interface DrawDraft {
   shift: boolean;
 }
 
+interface MarqueeRect {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  shift: boolean;
+}
+
 type DragInteraction =
   | {
       type: 'move-shape';
-      shapeId: string;
+      primaryId: string;
+      origins: Record<string, { x: number; y: number; points?: [number, number][] }>;
       startSvgX: number;
       startSvgY: number;
-      originShape: LogoShape;
       snapshotDoc: LogoDoc;
       moved: boolean;
+      narrowOnClickId?: string;
     }
   | {
       type: 'resize-shape';
@@ -114,6 +126,14 @@ type DragInteraction =
       originShape: LogoShape;
       snapshotDoc: LogoDoc;
       moved: boolean;
+    }
+  | {
+      type: 'marquee';
+      startX: number;
+      startY: number;
+      curX: number;
+      curY: number;
+      shift: boolean;
     }
   | {
       type: 'move-trace';
@@ -270,9 +290,11 @@ export function LogoStudioView({
 
   const [tool, setTool] = useState<ToolId>('select');
   const [opMode, setOpMode] = useState<LogoOperation>('add');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [showSafeZone, setShowSafeZone] = useState(true);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
 
   const [traceImage, setTraceImage] = useState<LogoTraceImage | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
@@ -310,8 +332,9 @@ export function LogoStudioView({
       });
       setSavedId(initialSavedId ?? null);
       setIsDirty(false);
-      setSelectedId(null);
+      setSelectedIds([]);
       setHoveredId(null);
+      setMarquee(null);
       setDraftLine([]);
       setDrawDraft(null);
       if (initialDoc.name.trim()) {
@@ -339,10 +362,47 @@ export function LogoStudioView({
 
   const compiled = useMemo(() => compileLogo(doc), [doc]);
 
-  const selectedShape = useMemo(
-    () => (selectedId ? doc.shapes.find((s) => s.id === selectedId) ?? null : null),
-    [doc.shapes, selectedId]
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedShapes = useMemo(
+    () => doc.shapes.filter((s) => selectedSet.has(s.id)),
+    [doc.shapes, selectedSet]
   );
+  const selectedShape = selectedShapes.length === 1 ? selectedShapes[0] : null;
+  const selectedId = selectedShape ? selectedShape.id : null;
+  const hasSelectedGroup = useMemo(
+    () => selectedShapes.some((s) => Boolean(s.groupId)),
+    [selectedShapes]
+  );
+
+  const expandGroupIds = useCallback(
+    (id: string, bypassGroup: boolean): string[] => {
+      if (bypassGroup) return [id];
+      const target = doc.shapes.find((s) => s.id === id);
+      if (!target?.groupId) return [id];
+      return doc.shapes.filter((s) => s.groupId === target.groupId).map((s) => s.id);
+    },
+    [doc.shapes]
+  );
+
+  const applySelection = useCallback((targetIds: string[], shiftKey: boolean) => {
+    if (!shiftKey) {
+      setSelectedIds(targetIds);
+      return;
+    }
+    setSelectedIds((prev) => {
+      const prevSet = new Set(prev);
+      const allSelected = targetIds.length > 0 && targetIds.every((tid) => prevSet.has(tid));
+      if (allSelected) {
+        const removeSet = new Set(targetIds);
+        return prev.filter((id) => !removeSet.has(id));
+      }
+      const next = [...prev];
+      for (const tid of targetIds) {
+        if (!prevSet.has(tid)) next.push(tid);
+      }
+      return next;
+    });
+  }, []);
 
   // History helpers
   const commitDoc = useCallback((next: LogoDoc) => {
@@ -440,18 +500,27 @@ export function LogoStudioView({
         points: points.map(([px, py]): [number, number] => [round1(px), round1(py)]),
       };
       commitDoc({ ...doc, shapes: [...doc.shapes, newShape] });
-      setSelectedId(newShape.id);
+      setSelectedIds([newShape.id]);
       setDraftLine([]);
     },
     [commitDoc, doc, opMode]
   );
 
-  const deleteShape = useCallback(
-    (id: string) => {
-      commitDoc({ ...doc, shapes: doc.shapes.filter((s) => s.id !== id) });
-      setSelectedId((prev) => (prev === id ? null : prev));
+  const deleteShapes = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      const removeSet = new Set(ids);
+      commitDoc({ ...doc, shapes: doc.shapes.filter((s) => !removeSet.has(s.id)) });
+      setSelectedIds((prev) => prev.filter((id) => !removeSet.has(id)));
     },
     [commitDoc, doc]
+  );
+
+  const deleteShape = useCallback(
+    (id: string) => {
+      deleteShapes([id]);
+    },
+    [deleteShapes]
   );
 
   const moveLayer = useCallback(
@@ -466,6 +535,44 @@ export function LogoStudioView({
     [commitDoc, doc]
   );
 
+  const moveGroupBlock = useCallback(
+    (minIndex: number, maxIndex: number, delta: 1 | -1) => {
+      if (delta === 1) {
+        if (maxIndex >= doc.shapes.length - 1) return;
+        let targetEnd = maxIndex + 1;
+        const neighborGroupId = doc.shapes[targetEnd]?.groupId;
+        if (neighborGroupId) {
+          while (
+            targetEnd + 1 < doc.shapes.length &&
+            doc.shapes[targetEnd + 1]?.groupId === neighborGroupId
+          ) {
+            targetEnd += 1;
+          }
+        }
+        const before = doc.shapes.slice(0, minIndex);
+        const block = doc.shapes.slice(minIndex, maxIndex + 1);
+        const neighbor = doc.shapes.slice(maxIndex + 1, targetEnd + 1);
+        const after = doc.shapes.slice(targetEnd + 1);
+        commitDoc({ ...doc, shapes: [...before, ...neighbor, ...block, ...after] });
+      } else {
+        if (minIndex <= 0) return;
+        let targetStart = minIndex - 1;
+        const neighborGroupId = doc.shapes[targetStart]?.groupId;
+        if (neighborGroupId) {
+          while (targetStart - 1 >= 0 && doc.shapes[targetStart - 1]?.groupId === neighborGroupId) {
+            targetStart -= 1;
+          }
+        }
+        const before = doc.shapes.slice(0, targetStart);
+        const neighbor = doc.shapes.slice(targetStart, minIndex);
+        const block = doc.shapes.slice(minIndex, maxIndex + 1);
+        const after = doc.shapes.slice(maxIndex + 1);
+        commitDoc({ ...doc, shapes: [...before, ...block, ...neighbor, ...after] });
+      }
+    },
+    [commitDoc, doc]
+  );
+
   const toggleLayerVisibility = useCallback(
     (id: string) => {
       commitDoc({
@@ -473,6 +580,20 @@ export function LogoStudioView({
         shapes: doc.shapes.map((s) =>
           s.id === id ? { ...s, visible: s.visible === false ? true : false } : s
         ),
+      });
+    },
+    [commitDoc, doc]
+  );
+
+  const toggleGroupVisibility = useCallback(
+    (groupId: string) => {
+      const members = doc.shapes.filter((s) => s.groupId === groupId);
+      if (members.length === 0) return;
+      const allHidden = members.every((s) => s.visible === false);
+      const nextVisible = allHidden ? true : false;
+      commitDoc({
+        ...doc,
+        shapes: doc.shapes.map((s) => (s.groupId === groupId ? { ...s, visible: nextVisible } : s)),
       });
     },
     [commitDoc, doc]
@@ -494,66 +615,180 @@ export function LogoStudioView({
     [commitDoc, doc, selectedId]
   );
 
-  const copiedShapeRef = useRef<LogoShape | null>(null);
+  const groupSelected = useCallback(() => {
+    if (selectedShapes.length < 2) return;
+    let maxGroupNum = 0;
+    for (const s of doc.shapes) {
+      const m = s.groupName?.match(/^Group\s+(\d+)$/i);
+      if (m) {
+        const n = Number(m[1]);
+        if (n > maxGroupNum) maxGroupNum = n;
+      }
+    }
+    const groupId = `grp-${Date.now().toString(36)}`;
+    const groupName = `Group ${maxGroupNum + 1}`;
+
+    let topIndex = -1;
+    doc.shapes.forEach((s, idx) => {
+      if (selectedSet.has(s.id) && idx > topIndex) topIndex = idx;
+    });
+
+    const nonSelectedBefore: LogoShape[] = [];
+    const grouped: LogoShape[] = [];
+    const nonSelectedAfter: LogoShape[] = [];
+
+    doc.shapes.forEach((s, idx) => {
+      if (selectedSet.has(s.id)) {
+        grouped.push({ ...s, groupId, groupName });
+      } else if (idx < topIndex) {
+        nonSelectedBefore.push(s);
+      } else {
+        nonSelectedAfter.push(s);
+      }
+    });
+
+    commitDoc({ ...doc, shapes: [...nonSelectedBefore, ...grouped, ...nonSelectedAfter] });
+    setSelectedIds(grouped.map((s) => s.id));
+  }, [commitDoc, doc, selectedSet, selectedShapes.length]);
+
+  const ungroupById = useCallback(
+    (groupId: string) => {
+      commitDoc({
+        ...doc,
+        shapes: doc.shapes.map((s) => {
+          if (s.groupId !== groupId) return s;
+          const { groupId: _g, groupName: _gn, ...rest } = s;
+          return rest;
+        }),
+      });
+    },
+    [commitDoc, doc]
+  );
+
+  const ungroupSelected = useCallback(() => {
+    const groupIds = new Set(
+      selectedShapes.map((s) => s.groupId).filter((gid): gid is string => Boolean(gid))
+    );
+    if (groupIds.size === 0) return;
+    commitDoc({
+      ...doc,
+      shapes: doc.shapes.map((s) => {
+        if (!s.groupId || !groupIds.has(s.groupId)) return s;
+        const { groupId: _g, groupName: _gn, ...rest } = s;
+        return rest;
+      }),
+    });
+  }, [commitDoc, doc, selectedShapes]);
+
+  const deleteGroup = useCallback(
+    (groupId: string) => {
+      const ids = doc.shapes.filter((s) => s.groupId === groupId).map((s) => s.id);
+      deleteShapes(ids);
+    },
+    [deleteShapes, doc.shapes]
+  );
+
+  const mirrorSelectedCopy = useCallback(
+    (axis: 'x' | 'y') => {
+      if (selectedShapes.length === 0) return;
+      const mirrored = mirrorShapesAcrossCanvas(selectedShapes, axis, makeShapeId);
+      commitDoc({ ...doc, shapes: [...doc.shapes, ...mirrored] });
+      setSelectedIds(mirrored.map((s) => s.id));
+    },
+    [commitDoc, doc, selectedShapes]
+  );
+
+  const flipSelectedInPlace = useCallback(
+    (axis: 'x' | 'y') => {
+      if (selectedShapes.length === 0) return;
+      const flipped = flipShapesInPlace(selectedShapes, axis);
+      const flippedById = new Map(flipped.map((s) => [s.id, s]));
+      commitDoc({
+        ...doc,
+        shapes: doc.shapes.map((s) => flippedById.get(s.id) ?? s),
+      });
+    },
+    [commitDoc, doc, selectedShapes]
+  );
+
+  const setSelectedSymmetry = useCallback(
+    (mode: SymmetryMode) => {
+      if (selectedShapes.length === 0) return;
+      commitDoc({
+        ...doc,
+        shapes: doc.shapes.map((s) => (selectedSet.has(s.id) ? { ...s, symmetry: mode } : s)),
+      });
+    },
+    [commitDoc, doc, selectedSet, selectedShapes.length]
+  );
+
+  const copiedShapesRef = useRef<LogoShape[]>([]);
   const pasteCountRef = useRef(0);
 
+  const cloneShapesWithOffset = useCallback((source: LogoShape[], offset: number): LogoShape[] => {
+    const groupMap = new Map<string, string>();
+    const ts = Date.now().toString(36);
+    let grpSeq = 0;
+
+    return source.map((src) => {
+      let nextGroupId = src.groupId;
+      if (src.groupId) {
+        const mapped = groupMap.get(src.groupId);
+        if (mapped) {
+          nextGroupId = mapped;
+        } else {
+          grpSeq += 1;
+          nextGroupId = `grp-${ts}-${grpSeq}`;
+          groupMap.set(src.groupId, nextGroupId);
+        }
+      }
+      return {
+        ...src,
+        id: makeShapeId(src.kind),
+        ...(nextGroupId ? { groupId: nextGroupId } : {}),
+        x: clamp(round1(src.x + offset), 40, VIEWBOX_SIZE - 40),
+        y: clamp(round1(src.y + offset), 40, VIEWBOX_SIZE - 40),
+        ...(src.points
+          ? {
+              points: src.points.map(([px, py]): [number, number] => [
+                clamp(round1(px + offset), 0, VIEWBOX_SIZE),
+                clamp(round1(py + offset), 0, VIEWBOX_SIZE),
+              ]),
+            }
+          : {}),
+      };
+    });
+  }, []);
+
   const duplicateSelected = useCallback(() => {
-    if (!selectedShape) return;
+    if (selectedShapes.length === 0) return;
     const step = VIEWBOX_SIZE / Math.max(2, doc.gridSteps);
     const offset = round1(Math.min(step, 48));
-    const copy: LogoShape = {
-      ...selectedShape,
-      id: makeShapeId(selectedShape.kind),
-      x: clamp(round1(selectedShape.x + offset), 40, VIEWBOX_SIZE - 40),
-      y: clamp(round1(selectedShape.y + offset), 40, VIEWBOX_SIZE - 40),
-      ...(selectedShape.points
-        ? {
-            points: selectedShape.points.map(([px, py]): [number, number] => [
-              clamp(round1(px + offset), 0, VIEWBOX_SIZE),
-              clamp(round1(py + offset), 0, VIEWBOX_SIZE),
-            ]),
-          }
-        : {}),
-    };
-    commitDoc({ ...doc, shapes: [...doc.shapes, copy] });
-    setSelectedId(copy.id);
-  }, [commitDoc, doc, selectedShape]);
+    const copies = cloneShapesWithOffset(selectedShapes, offset);
+    commitDoc({ ...doc, shapes: [...doc.shapes, ...copies] });
+    setSelectedIds(copies.map((c) => c.id));
+  }, [cloneShapesWithOffset, commitDoc, doc, selectedShapes]);
 
   const copySelected = useCallback(() => {
-    if (!selectedShape) return;
-    copiedShapeRef.current = {
-      ...selectedShape,
-      ...(selectedShape.points
-        ? { points: selectedShape.points.map(([px, py]): [number, number] => [px, py]) }
-        : {}),
-    };
+    if (selectedShapes.length === 0) return;
+    copiedShapesRef.current = selectedShapes.map((s) => ({
+      ...s,
+      ...(s.points ? { points: s.points.map(([px, py]): [number, number] => [px, py]) } : {}),
+    }));
     pasteCountRef.current = 0;
-  }, [selectedShape]);
+  }, [selectedShapes]);
 
-  const pasteCopiedShape = useCallback(() => {
-    const src = copiedShapeRef.current;
-    if (!src) return false;
+  const pasteCopiedShapes = useCallback(() => {
+    const src = copiedShapesRef.current;
+    if (src.length === 0) return false;
     pasteCountRef.current += 1;
     const step = VIEWBOX_SIZE / Math.max(2, doc.gridSteps);
     const offset = round1(Math.min(step, 48) * pasteCountRef.current);
-    const copy: LogoShape = {
-      ...src,
-      id: makeShapeId(src.kind),
-      x: clamp(round1(src.x + offset), 40, VIEWBOX_SIZE - 40),
-      y: clamp(round1(src.y + offset), 40, VIEWBOX_SIZE - 40),
-      ...(src.points
-        ? {
-            points: src.points.map(([px, py]): [number, number] => [
-              clamp(round1(px + offset), 0, VIEWBOX_SIZE),
-              clamp(round1(py + offset), 0, VIEWBOX_SIZE),
-            ]),
-          }
-        : {}),
-    };
-    commitDoc({ ...doc, shapes: [...doc.shapes, copy] });
-    setSelectedId(copy.id);
+    const copies = cloneShapesWithOffset(src, offset);
+    commitDoc({ ...doc, shapes: [...doc.shapes, ...copies] });
+    setSelectedIds(copies.map((c) => c.id));
     return true;
-  }, [commitDoc, doc]);
+  }, [cloneShapesWithOffset, commitDoc, doc]);
 
   // Tool & Operation switching
   const selectTool = useCallback((next: ToolId) => {
@@ -592,7 +827,12 @@ export function LogoStudioView({
           setDrawDraft(null);
           return;
         }
-        setSelectedId(null);
+        if (marquee) {
+          setMarquee(null);
+          dragRef.current = null;
+          return;
+        }
+        setSelectedIds([]);
         return;
       }
 
@@ -607,6 +847,20 @@ export function LogoStudioView({
         }
         return;
       }
+      if (mod && key === 'a') {
+        e.preventDefault();
+        setSelectedIds(doc.shapes.filter((s) => s.visible !== false).map((s) => s.id));
+        return;
+      }
+      if (mod && key === 'g') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          ungroupSelected();
+        } else {
+          groupSelected();
+        }
+        return;
+      }
       if (mod && key === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -618,7 +872,7 @@ export function LogoStudioView({
         redo();
         return;
       }
-      if (mod && key === 'c' && selectedShape) {
+      if (mod && key === 'c' && selectedShapes.length > 0) {
         const selText = window.getSelection?.()?.toString();
         if (!selText) {
           e.preventDefault();
@@ -626,7 +880,7 @@ export function LogoStudioView({
           return;
         }
       }
-      if (mod && key === 'd' && selectedShape) {
+      if (mod && key === 'd' && selectedShapes.length > 0) {
         e.preventDefault();
         duplicateSelected();
         return;
@@ -663,9 +917,9 @@ export function LogoStudioView({
         finishDraftLine(draftLine);
         return;
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0) {
         e.preventDefault();
-        deleteShape(selectedId);
+        deleteShapes(selectedIds);
       }
     };
 
@@ -691,9 +945,9 @@ export function LogoStudioView({
           }
         }
       }
-      if (!isEditing && copiedShapeRef.current) {
+      if (!isEditing && copiedShapesRef.current.length > 0) {
         e.preventDefault();
-        pasteCopiedShape();
+        pasteCopiedShapes();
       }
     };
 
@@ -703,7 +957,7 @@ export function LogoStudioView({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('paste', onPaste);
     };
-  }, [compiled.pathD, copySelected, deleteShape, draftLine, drawDraft, duplicateSelected, finishDraftLine, handleSaveToLibrary, loadTraceFile, pasteCopiedShape, redo, selectTool, selectedId, selectedShape, tool, undo]);
+  }, [compiled.pathD, copySelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, tool, undo, ungroupSelected]);
 
   // Pointer coordinate mapping
   const clientToSvg = useCallback((clientX: number, clientY: number): [number, number] => {
@@ -718,10 +972,10 @@ export function LogoStudioView({
 
   const handleOpMode = (nextOp: LogoOperation) => {
     setOpMode(nextOp);
-    if (selectedShape && selectedShape.op !== nextOp) {
+    if (selectedShapes.length > 0 && selectedShapes.some((s) => s.op !== nextOp)) {
       commitDoc({
         ...doc,
-        shapes: doc.shapes.map((s) => (s.id === selectedShape.id ? { ...s, op: nextOp } : s)),
+        shapes: doc.shapes.map((s) => (selectedSet.has(s.id) ? { ...s, op: nextOp } : s)),
       });
     }
   };
@@ -736,7 +990,8 @@ export function LogoStudioView({
     });
     setSavedId(null);
     setIsDirty(false);
-    setSelectedId(null);
+    setSelectedIds([]);
+    setMarquee(null);
     setDraftLine([]);
     setDrawDraft(null);
     if (!wordmarkEdited && !brandName?.trim()) {
@@ -767,7 +1022,8 @@ export function LogoStudioView({
 
   const applyClearCanvas = () => {
     commitDoc({ ...doc, shapes: [] });
-    setSelectedId(null);
+    setSelectedIds([]);
+    setMarquee(null);
     setDraftLine([]);
     setDrawDraft(null);
   };
@@ -854,8 +1110,8 @@ export function LogoStudioView({
     }
 
     // tool === 'select' clicked empty canvas background
-    setSelectedId(null);
     if (traceImage && !traceImage.locked) {
+      if (!e.shiftKey) setSelectedIds([]);
       e.currentTarget.setPointerCapture(e.pointerId);
       dragRef.current = {
         type: 'move-trace',
@@ -864,7 +1120,19 @@ export function LogoStudioView({
         originX: traceImage.x,
         originY: traceImage.y,
       };
+      return;
     }
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      type: 'marquee',
+      startX: rawX,
+      startY: rawY,
+      curX: rawX,
+      curY: rawY,
+      shift: e.shiftKey,
+    };
+    setMarquee({ x1: rawX, y1: rawY, x2: rawX, y2: rawY, shift: e.shiftKey });
   };
 
   const handleShapePointerDown = (e: ReactPointerEvent<SVGElement>, shape: LogoShape) => {
@@ -872,19 +1140,59 @@ export function LogoStudioView({
     e.stopPropagation();
     svgRef.current?.setPointerCapture(e.pointerId);
     const [rawX, rawY] = clientToSvg(e.clientX, e.clientY);
-    setSelectedId(shape.id);
+
+    const targetIds = expandGroupIds(shape.id, e.altKey);
+    let dragIds: string[];
+    let narrowOnClickId: string | undefined;
+
+    if (e.shiftKey) {
+      const prevSet = new Set(selectedIds);
+      const allSelected = targetIds.every((tid) => prevSet.has(tid));
+      if (allSelected) {
+        const removeSet = new Set(targetIds);
+        const remaining = selectedIds.filter((id) => !removeSet.has(id));
+        setSelectedIds(remaining);
+        dragRef.current = null;
+        return;
+      }
+      const next = [...selectedIds];
+      for (const tid of targetIds) {
+        if (!prevSet.has(tid)) next.push(tid);
+      }
+      setSelectedIds(next);
+      dragIds = next;
+    } else if (selectedSet.has(shape.id) && !e.altKey) {
+      dragIds = selectedIds;
+      if (selectedIds.length > targetIds.length) {
+        narrowOnClickId = shape.id;
+      }
+    } else {
+      setSelectedIds(targetIds);
+      dragIds = targetIds;
+    }
+
     setOpMode(shape.op);
+    const dragIdSet = new Set(dragIds);
+    const origins: Record<string, { x: number; y: number; points?: [number, number][] }> = {};
+    for (const s of doc.shapes) {
+      if (dragIdSet.has(s.id)) {
+        origins[s.id] = {
+          x: s.x,
+          y: s.y,
+          ...(s.points ? { points: s.points.map(([px, py]): [number, number] => [px, py]) } : {}),
+        };
+      }
+    }
+
     dragRef.current = {
       type: 'move-shape',
-      shapeId: shape.id,
+      primaryId: shape.id,
+      origins,
       startSvgX: rawX,
       startSvgY: rawY,
-      originShape: {
-        ...shape,
-        ...(shape.points ? { points: shape.points.map(([px, py]): [number, number] => [px, py]) } : {}),
-      },
       snapshotDoc: cloneDoc(doc),
       moved: false,
+      narrowOnClickId,
     };
   };
 
@@ -928,6 +1236,13 @@ export function LogoStudioView({
     const drag = dragRef.current;
     if (!drag) return;
 
+    if (drag.type === 'marquee') {
+      drag.curX = rawX;
+      drag.curY = rawY;
+      setMarquee({ x1: drag.startX, y1: drag.startY, x2: rawX, y2: rawY, shift: drag.shift });
+      return;
+    }
+
     if (drag.type === 'move-trace') {
       const dx = rawX - drag.startSvgX;
       const dy = rawY - drag.startSvgY;
@@ -942,30 +1257,36 @@ export function LogoStudioView({
       const dy = rawY - drag.startSvgY;
       if (Math.hypot(dx, dy) > 1.5) drag.moved = true;
 
-      const targetX = drag.originShape.x + dx;
-      const targetY = drag.originShape.y + dy;
+      const primaryOrigin = drag.origins[drag.primaryId];
+      if (!primaryOrigin) return;
+
+      const targetX = primaryOrigin.x + dx;
+      const targetY = primaryOrigin.y + dy;
       const [nx, ny] = e.altKey
         ? [round1(clamp(targetX, 0, VIEWBOX_SIZE)), round1(clamp(targetY, 0, VIEWBOX_SIZE))]
         : snapToGrid(targetX, targetY, doc.grid, doc.gridSteps);
-      const appliedDx = nx - drag.originShape.x;
-      const appliedDy = ny - drag.originShape.y;
+      const appliedDx = nx - primaryOrigin.x;
+      const appliedDy = ny - primaryOrigin.y;
 
       setLiveDoc({
         ...doc,
         shapes: doc.shapes.map((s) => {
-          if (s.id !== drag.shapeId) return s;
-          if (drag.originShape.kind === 'line' && drag.originShape.points) {
+          const origin = drag.origins[s.id];
+          if (!origin) return s;
+          const nextX = round1(clamp(origin.x + appliedDx, 0, VIEWBOX_SIZE));
+          const nextY = round1(clamp(origin.y + appliedDy, 0, VIEWBOX_SIZE));
+          if (s.kind === 'line' && origin.points) {
             return {
               ...s,
-              x: nx,
-              y: ny,
-              points: drag.originShape.points.map(([px, py]): [number, number] => [
+              x: nextX,
+              y: nextY,
+              points: origin.points.map(([px, py]): [number, number] => [
                 round1(clamp(px + appliedDx, 0, VIEWBOX_SIZE)),
                 round1(clamp(py + appliedDy, 0, VIEWBOX_SIZE)),
               ]),
             };
           }
-          return { ...s, x: nx, y: ny };
+          return { ...s, x: nextX, y: nextY };
         }),
       });
       return;
@@ -1064,13 +1385,45 @@ export function LogoStudioView({
         ...(drawDraft.kind === 'polygon' ? { sides: 6 } : {}),
       };
       commitDoc({ ...doc, shapes: [...doc.shapes, newShape] });
-      setSelectedId(newShape.id);
+      setSelectedIds([newShape.id]);
       setDrawDraft(null);
       return;
     }
 
     const drag = dragRef.current;
     dragRef.current = null;
+
+    if (drag && drag.type === 'marquee') {
+      setMarquee(null);
+      const mw = Math.abs(drag.curX - drag.startX);
+      const mh = Math.abs(drag.curY - drag.startY);
+      if (mw > 12 || mh > 12) {
+        const mMinX = Math.min(drag.startX, drag.curX);
+        const mMaxX = Math.max(drag.startX, drag.curX);
+        const mMinY = Math.min(drag.startY, drag.curY);
+        const mMaxY = Math.max(drag.startY, drag.curY);
+        const hitSet = new Set<string>(drag.shift ? selectedIds : []);
+        for (const s of doc.shapes) {
+          if (s.visible === false) continue;
+          const b = getShapeBounds(s);
+          if (b.maxX >= mMinX && b.minX <= mMaxX && b.maxY >= mMinY && b.minY <= mMaxY) {
+            for (const gid of expandGroupIds(s.id, false)) {
+              hitSet.add(gid);
+            }
+          }
+        }
+        setSelectedIds(Array.from(hitSet));
+      } else if (!drag.shift) {
+        setSelectedIds([]);
+      }
+      return;
+    }
+
+    if (drag && drag.type === 'move-shape' && !drag.moved && drag.narrowOnClickId) {
+      setSelectedIds(expandGroupIds(drag.narrowOnClickId, false));
+      return;
+    }
+
     if (drag && (drag.type === 'move-shape' || drag.type === 'resize-shape') && drag.moved) {
       commitFromSnapshot(drag.snapshotDoc, doc);
     }
@@ -1240,11 +1593,11 @@ export function LogoStudioView({
   // Order shapes for hit overlays so boolean modifiers stay clickable above positive shapes;
   // skip hidden shapes unless currently selected (shown as faint dashed ghost).
   const interactiveShapes = useMemo(() => {
-    const visibleOrSelected = doc.shapes.filter((s) => s.visible !== false || s.id === selectedId);
+    const visibleOrSelected = doc.shapes.filter((s) => s.visible !== false || selectedSet.has(s.id));
     const adds = visibleOrSelected.filter((s) => s.op === 'add');
     const modifiers = visibleOrSelected.filter((s) => s.op === 'cut' || s.op === 'intersect');
     return [...adds, ...modifiers];
-  }, [doc.shapes, selectedId]);
+  }, [doc.shapes, selectedSet]);
 
   // Top-to-bottom layers list (index = real index in doc.shapes, where higher = later/top)
   const layersTopDown = useMemo(
@@ -1255,7 +1608,104 @@ export function LogoStudioView({
     [doc.shapes]
   );
 
+  // Group consecutive layers sharing the same groupId into collapsible group cards
+  const layerEntries = useMemo(() => {
+    type SingleEntry = { type: 'single'; shape: LogoShape; index: number };
+    type GroupEntry = {
+      type: 'group';
+      groupId: string;
+      groupName: string;
+      items: { shape: LogoShape; index: number }[];
+      minIndex: number;
+      maxIndex: number;
+    };
+    const entries: (SingleEntry | GroupEntry)[] = [];
+    for (const item of layersTopDown) {
+      const gid = item.shape.groupId;
+      if (!gid) {
+        entries.push({ type: 'single', shape: item.shape, index: item.index });
+        continue;
+      }
+      const last = entries[entries.length - 1];
+      if (last && last.type === 'group' && last.groupId === gid) {
+        last.items.push(item);
+        last.minIndex = Math.min(last.minIndex, item.index);
+        last.maxIndex = Math.max(last.maxIndex, item.index);
+      } else {
+        entries.push({
+          type: 'group',
+          groupId: gid,
+          groupName: item.shape.groupName?.trim() || 'Group',
+          items: [item],
+          minIndex: item.index,
+          maxIndex: item.index,
+        });
+      }
+    }
+    return entries;
+  }, [layersTopDown]);
+
   const selectedBounds = selectedShape ? getShapeBounds(selectedShape) : null;
+
+  const multiSelectionBounds = useMemo(() => {
+    if (selectedShapes.length < 2) return null;
+    const pool = selectedShapes.filter((s) => s.visible !== false);
+    const list = pool.length > 0 ? pool : selectedShapes;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const s of list) {
+      const b = getShapeBounds(s);
+      if (b.minX < minX) minX = b.minX;
+      if (b.minY < minY) minY = b.minY;
+      if (b.maxX > maxX) maxX = b.maxX;
+      if (b.maxY > maxY) maxY = b.maxY;
+    }
+    if (!Number.isFinite(minX)) return null;
+    return {
+      minX,
+      minY,
+      maxX,
+      maxY,
+      cx: (minX + maxX) / 2,
+      cy: (minY + maxY) / 2,
+      w: Math.max(24, maxX - minX),
+      h: Math.max(24, maxY - minY),
+    };
+  }, [selectedShapes]);
+
+  const showVerticalAxis =
+    doc.symmetry === 'vertical' ||
+    doc.symmetry === 'quad' ||
+    selectedShapes.some((s) => s.symmetry === 'vertical' || s.symmetry === 'quad');
+  const showHorizontalAxis =
+    doc.symmetry === 'horizontal' ||
+    doc.symmetry === 'quad' ||
+    selectedShapes.some((s) => s.symmetry === 'horizontal' || s.symmetry === 'quad');
+
+  const commonSelectedSymmetry: SymmetryMode | null = useMemo(() => {
+    if (selectedShapes.length === 0) return null;
+    const first: SymmetryMode = selectedShapes[0].symmetry ?? 'none';
+    return selectedShapes.every((s) => (s.symmetry ?? 'none') === first) ? first : null;
+  }, [selectedShapes]);
+
+  const commonSelectedOp: LogoOperation | null = useMemo(() => {
+    if (selectedShapes.length === 0) return null;
+    const first = selectedShapes[0].op;
+    return selectedShapes.every((s) => s.op === first) ? first : null;
+  }, [selectedShapes]);
+
+  const selectedGroupLabel = useMemo(() => {
+    if (selectedShapes.length < 2) return null;
+    const firstGid = selectedShapes[0].groupId;
+    if (!firstGid) return null;
+    if (selectedShapes.every((s) => s.groupId === firstGid)) {
+      return selectedShapes[0].groupName?.trim() || 'Group';
+    }
+    return null;
+  }, [selectedShapes]);
+
   const brandIconFg = isLightHex(doc.fgColor) ? '#18181b' : '#ffffff';
 
   const tools: { id: ToolId; label: string; shortcut: string; icon: JSX.Element }[] = [
@@ -1508,14 +1958,19 @@ export function LogoStudioView({
               ))}
             </div>
 
-            {/* Symmetry selector */}
+            {/* Global Symmetry selector */}
             <div
               className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
               role="group"
-              aria-label="Symmetry mode"
+              aria-label="Mirror entire canvas"
+              title="Mirror entire canvas"
             >
-              <span className="px-2 text-neutral-500" aria-hidden="true">
+              <span
+                className="inline-flex items-center gap-1 px-2 text-xs font-medium text-neutral-500"
+                title="Mirror entire canvas"
+              >
                 <SymmetryIcon className="w-3.5 h-3.5" />
+                <span>All:</span>
               </span>
               {symmetryOptions.map((s) => (
                 <button
@@ -1523,6 +1978,7 @@ export function LogoStudioView({
                   type="button"
                   onClick={() => commitDoc({ ...doc, symmetry: s.id })}
                   aria-pressed={doc.symmetry === s.id}
+                  title={`Mirror entire canvas: ${s.label}`}
                   className={`t-press px-2.5 min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
                     doc.symmetry === s.id
                       ? 'bg-neutral-900 text-neutral-50'
@@ -1633,7 +2089,7 @@ export function LogoStudioView({
               )}
 
               {/* Symmetry axis indicators */}
-              {(doc.symmetry === 'vertical' || doc.symmetry === 'quad') && (
+              {showVerticalAxis && (
                 <line
                   x1={CENTER}
                   y1={0}
@@ -1645,7 +2101,7 @@ export function LogoStudioView({
                   strokeDasharray="8 6"
                 />
               )}
-              {(doc.symmetry === 'horizontal' || doc.symmetry === 'quad') && (
+              {showHorizontalAxis && (
                 <line
                   x1={0}
                   y1={CENTER}
@@ -1686,7 +2142,7 @@ export function LogoStudioView({
             {/* Interactive Shape Hit & Cutout/Intersect Outlines */}
             <g>
               {interactiveShapes.map((shape) => {
-                const isSelected = shape.id === selectedId;
+                const isSelected = selectedSet.has(shape.id);
                 const isHovered = shape.id === hoveredId;
                 const isHidden = shape.visible === false;
                 const isCut = shape.op === 'cut';
@@ -1810,7 +2266,22 @@ export function LogoStudioView({
               })}
             </g>
 
-            {/* Selection Bounding Box & 4 Corner Resize Handles */}
+            {/* Combined Multi-Selection Bounding Box */}
+            {tool === 'select' && selectedShapes.length >= 2 && multiSelectionBounds && (
+              <rect
+                x={multiSelectionBounds.minX}
+                y={multiSelectionBounds.minY}
+                width={multiSelectionBounds.w}
+                height={multiSelectionBounds.h}
+                fill="none"
+                stroke="#a13114"
+                strokeWidth={2}
+                strokeDasharray="8 6"
+                className="pointer-events-none"
+              />
+            )}
+
+            {/* Single-Selection Bounding Box & 4 Corner Resize Handles */}
             {tool === 'select' && selectedShape && selectedShape.visible !== false && selectedBounds && (
               <g>
                 <rect
@@ -1847,6 +2318,21 @@ export function LogoStudioView({
                   />
                 ))}
               </g>
+            )}
+
+            {/* Marquee Selection Rectangle */}
+            {marquee && (
+              <rect
+                x={Math.min(marquee.x1, marquee.x2)}
+                y={Math.min(marquee.y1, marquee.y2)}
+                width={Math.abs(marquee.x2 - marquee.x1)}
+                height={Math.abs(marquee.y2 - marquee.y1)}
+                fill="hsl(var(--color-primary-600, 14 76% 36%) / 0.1)"
+                stroke="hsl(var(--color-primary-600, 14 76% 36%))"
+                strokeWidth={2}
+                strokeDasharray="10 6"
+                className="pointer-events-none"
+              />
             )}
 
             {/* Live Drawing Preview for Circle / Rect / Polygon */}
@@ -1965,21 +2451,25 @@ export function LogoStudioView({
           )}
         </div>
 
-        {/* 5. Selected Shape Inspector */}
-        {selectedShape && (
+        {/* 5. Selection Inspector (Single & Multi-Selection / Group) */}
+        {selectedShapes.length >= 1 && (
           <div className="t-panel-reveal bg-surface-subtle border border-neutral-200 rounded-md p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                  Selected: {KIND_LABELS[selectedShape.kind]}
+                  {selectedShape
+                    ? `Selected: ${KIND_LABELS[selectedShape.kind]}`
+                    : selectedGroupLabel
+                      ? `${selectedGroupLabel} (${selectedShapes.length})`
+                      : `Selected: ${selectedShapes.length} layers`}
                 </span>
                 <div className="inline-flex items-center p-0.5 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5">
                   <button
                     type="button"
                     onClick={() => handleOpMode('add')}
-                    aria-pressed={selectedShape.op === 'add'}
+                    aria-pressed={commonSelectedOp === 'add'}
                     className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[40px] rounded-sm text-xs font-medium ${
-                      selectedShape.op === 'add'
+                      commonSelectedOp === 'add'
                         ? 'bg-neutral-900 text-neutral-50'
                         : 'text-neutral-600 hover:text-neutral-900'
                     }`}
@@ -1990,9 +2480,9 @@ export function LogoStudioView({
                   <button
                     type="button"
                     onClick={() => handleOpMode('cut')}
-                    aria-pressed={selectedShape.op === 'cut'}
+                    aria-pressed={commonSelectedOp === 'cut'}
                     className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[40px] rounded-sm text-xs font-medium ${
-                      selectedShape.op === 'cut'
+                      commonSelectedOp === 'cut'
                         ? 'bg-primary-600 text-white'
                         : 'text-neutral-600 hover:text-neutral-900'
                     }`}
@@ -2003,9 +2493,9 @@ export function LogoStudioView({
                   <button
                     type="button"
                     onClick={() => handleOpMode('intersect')}
-                    aria-pressed={selectedShape.op === 'intersect'}
+                    aria-pressed={commonSelectedOp === 'intersect'}
                     className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[40px] rounded-sm text-xs font-medium ${
-                      selectedShape.op === 'intersect'
+                      commonSelectedOp === 'intersect'
                         ? 'bg-[#0f766e] text-white'
                         : 'text-neutral-600 hover:text-neutral-900'
                     }`}
@@ -2016,19 +2506,39 @@ export function LogoStudioView({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedShapes.length >= 2 && !selectedGroupLabel && (
+                  <button
+                    type="button"
+                    onClick={groupSelected}
+                    title="Group selected layers (Ctrl+G)"
+                    className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-300 bg-surface text-xs font-medium text-neutral-900 hover:bg-neutral-100"
+                  >
+                    <span>Group</span>
+                  </button>
+                )}
+                {hasSelectedGroup && (
+                  <button
+                    type="button"
+                    onClick={ungroupSelected}
+                    title="Ungroup selected layers (Ctrl+Shift+G)"
+                    className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                  >
+                    <span>Ungroup</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={duplicateSelected}
-                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
                 >
                   <CopyIcon className="w-3.5 h-3.5" />
                   <span>Duplicate</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => deleteShape(selectedShape.id)}
-                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-red-700 hover:bg-red-50 hover:border-red-200"
+                  onClick={() => deleteShapes(selectedShapes.map((s) => s.id))}
+                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-red-700 hover:bg-red-50 hover:border-red-200"
                 >
                   <TrashIcon className="w-3.5 h-3.5" />
                   <span>Delete</span>
@@ -2036,100 +2546,175 @@ export function LogoStudioView({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              {selectedShape.kind === 'rect' && (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="logo-radius" className="text-xs font-medium text-neutral-700">
-                      Corner Radius: {Math.round(selectedShape.radius ?? 0)}%
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => updateSelectedCommit({ radius: 28 })}
-                      className="t-press px-2.5 min-h-[36px] rounded-sm border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
-                    >
-                      28% Squircle
-                    </button>
-                  </div>
-                  <input
-                    id="logo-radius"
-                    type="range"
-                    min={0}
-                    max={50}
-                    step={1}
-                    value={selectedShape.radius ?? 0}
-                    onPointerDown={beginSliderGesture}
-                    onPointerUp={endSliderGesture}
-                    onChange={(e) => updateSelectedLive({ radius: Number(e.target.value) })}
-                  />
+            {/* Selective Mirroring Controls (Selection Only) */}
+            <div className="pt-2 border-t border-neutral-200/80 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-neutral-700">Mirror Selection Only</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => mirrorSelectedCopy('x')}
+                    title="Create a horizontally mirrored copy across the canvas center"
+                    className="t-press px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                  >
+                    Mirror Copy ↔ (X)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => mirrorSelectedCopy('y')}
+                    title="Create a vertically mirrored copy across the canvas center"
+                    className="t-press px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                  >
+                    Mirror Copy ↕ (Y)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => flipSelectedInPlace('x')}
+                    title="Flip selected shapes horizontally in place"
+                    className="t-press px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                  >
+                    Flip ↔ (X)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => flipSelectedInPlace('y')}
+                    title="Flip selected shapes vertically in place"
+                    className="t-press px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                  >
+                    Flip ↕ (Y)
+                  </button>
                 </div>
-              )}
-
-              {selectedShape.kind === 'polygon' && (
-                <div className="space-y-1">
-                  <span className="block text-xs font-medium text-neutral-700">
-                    Sides: {selectedShape.sides ?? 6}
-                  </span>
-                  <div className="inline-flex items-center gap-1 pt-1">
-                    {[3, 4, 5, 6, 7, 8].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => updateSelectedCommit({ sides: n })}
-                        className={`t-press min-w-[40px] min-h-[48px] rounded-md text-xs font-medium border ${
-                          (selectedShape.sides ?? 6) === n
-                            ? 'bg-neutral-900 text-neutral-50 border-neutral-900'
-                            : 'bg-surface text-neutral-700 border-neutral-200 hover:bg-neutral-100'
-                        }`}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <label htmlFor="logo-stroke" className="block text-xs font-medium text-neutral-700">
-                  {selectedShape.kind === 'line'
-                    ? `Path Width: ${Math.round(selectedShape.strokeWidth ?? 56)}u`
-                    : `Stroke / Ring: ${selectedShape.strokeWidth ? `${Math.round(selectedShape.strokeWidth)}u` : 'Filled'}`}
-                </label>
-                <input
-                  id="logo-stroke"
-                  type="range"
-                  min={selectedShape.kind === 'line' ? 12 : 0}
-                  max={140}
-                  step={4}
-                  value={selectedShape.strokeWidth ?? (selectedShape.kind === 'line' ? 56 : 0)}
-                  onPointerDown={beginSliderGesture}
-                  onPointerUp={endSliderGesture}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    updateSelectedLive({
-                      strokeWidth: selectedShape.kind === 'line' ? Math.max(12, val) : val < 12 ? 0 : val,
-                    });
-                  }}
-                />
               </div>
 
-              <div className="space-y-1">
-                <label htmlFor="logo-rot" className="block text-xs font-medium text-neutral-700">
-                  Rotation: {Math.round(selectedShape.rotation ?? 0)}°
-                </label>
-                <input
-                  id="logo-rot"
-                  type="range"
-                  min={0}
-                  max={345}
-                  step={15}
-                  value={(((selectedShape.rotation ?? 0) % 360) + 360) % 360}
-                  onPointerDown={beginSliderGesture}
-                  onPointerUp={endSliderGesture}
-                  onChange={(e) => updateSelectedLive({ rotation: Number(e.target.value) })}
-                />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-neutral-700">Live Mirror (selection only)</span>
+                <div
+                  className="inline-flex items-center p-0.5 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
+                  role="group"
+                  aria-label="Live mirror for selection only"
+                >
+                  {(
+                    [
+                      { id: 'none', label: 'Off' },
+                      { id: 'vertical', label: 'X' },
+                      { id: 'horizontal', label: 'Y' },
+                      { id: 'quad', label: '4×' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setSelectedSymmetry(opt.id)}
+                      aria-pressed={commonSelectedSymmetry === opt.id}
+                      className={`t-press px-3 min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
+                        commonSelectedSymmetry === opt.id
+                          ? 'bg-neutral-900 text-neutral-50'
+                          : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
+
+            {selectedShape && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-neutral-200/80">
+                {selectedShape.kind === 'rect' && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="logo-radius" className="text-xs font-medium text-neutral-700">
+                        Corner Radius: {Math.round(selectedShape.radius ?? 0)}%
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => updateSelectedCommit({ radius: 28 })}
+                        className="t-press px-2.5 min-h-[36px] rounded-sm border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                      >
+                        28% Squircle
+                      </button>
+                    </div>
+                    <input
+                      id="logo-radius"
+                      type="range"
+                      min={0}
+                      max={50}
+                      step={1}
+                      value={selectedShape.radius ?? 0}
+                      onPointerDown={beginSliderGesture}
+                      onPointerUp={endSliderGesture}
+                      onChange={(e) => updateSelectedLive({ radius: Number(e.target.value) })}
+                    />
+                  </div>
+                )}
+
+                {selectedShape.kind === 'polygon' && (
+                  <div className="space-y-1">
+                    <span className="block text-xs font-medium text-neutral-700">
+                      Sides: {selectedShape.sides ?? 6}
+                    </span>
+                    <div className="inline-flex items-center gap-1 pt-1">
+                      {[3, 4, 5, 6, 7, 8].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => updateSelectedCommit({ sides: n })}
+                          className={`t-press min-w-[40px] min-h-[48px] rounded-md text-xs font-medium border ${
+                            (selectedShape.sides ?? 6) === n
+                              ? 'bg-neutral-900 text-neutral-50 border-neutral-900'
+                              : 'bg-surface text-neutral-700 border-neutral-200 hover:bg-neutral-100'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label htmlFor="logo-stroke" className="block text-xs font-medium text-neutral-700">
+                    {selectedShape.kind === 'line'
+                      ? `Path Width: ${Math.round(selectedShape.strokeWidth ?? 56)}u`
+                      : `Stroke / Ring: ${selectedShape.strokeWidth ? `${Math.round(selectedShape.strokeWidth)}u` : 'Filled'}`}
+                  </label>
+                  <input
+                    id="logo-stroke"
+                    type="range"
+                    min={selectedShape.kind === 'line' ? 12 : 0}
+                    max={140}
+                    step={4}
+                    value={selectedShape.strokeWidth ?? (selectedShape.kind === 'line' ? 56 : 0)}
+                    onPointerDown={beginSliderGesture}
+                    onPointerUp={endSliderGesture}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      updateSelectedLive({
+                        strokeWidth: selectedShape.kind === 'line' ? Math.max(12, val) : val < 12 ? 0 : val,
+                      });
+                    }}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="logo-rot" className="block text-xs font-medium text-neutral-700">
+                    Rotation: {Math.round(selectedShape.rotation ?? 0)}°
+                  </label>
+                  <input
+                    id="logo-rot"
+                    type="range"
+                    min={0}
+                    max={345}
+                    step={15}
+                    value={(((selectedShape.rotation ?? 0) % 360) + 360) % 360}
+                    onPointerDown={beginSliderGesture}
+                    onPointerUp={endSliderGesture}
+                    onChange={(e) => updateSelectedLive({ rotation: Number(e.target.value) })}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -2148,15 +2733,241 @@ export function LogoStudioView({
             }
             hint="Cut & Intersect only affect layers below."
           >
-            <div className="pt-1">
-              {layersTopDown.length === 0 ? (
+            <div className="pt-1 space-y-2">
+              {(selectedShapes.length >= 2 || hasSelectedGroup) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-neutral-100/90 border border-neutral-200">
+                  <span className="text-xs font-medium text-neutral-700">
+                    {selectedShapes.length} selected
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {selectedShapes.length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={groupSelected}
+                        title="Group selected layers (Ctrl+G)"
+                        className="t-press px-2.5 min-h-[36px] rounded-sm bg-neutral-900 hover:bg-neutral-800 text-neutral-50 text-xs font-medium transition-colors"
+                      >
+                        Group (Ctrl+G)
+                      </button>
+                    )}
+                    {hasSelectedGroup && (
+                      <button
+                        type="button"
+                        onClick={ungroupSelected}
+                        title="Ungroup selected layers (Ctrl+Shift+G)"
+                        className="t-press px-2.5 min-h-[36px] rounded-sm border border-neutral-300 bg-surface hover:bg-neutral-50 text-neutral-800 text-xs font-medium transition-colors"
+                      >
+                        Ungroup
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {layerEntries.length === 0 ? (
                 <p className="text-xs text-neutral-500 py-2">
                   No shapes yet. Pick a tool above to draw on the grid.
                 </p>
               ) : (
                 <ul className="space-y-1.5" aria-label="Logo layers from top to bottom">
-                  {layersTopDown.map(({ shape, index }) => {
-                    const active = shape.id === selectedId;
+                  {layerEntries.map((entry) => {
+                    if (entry.type === 'group') {
+                      const isCollapsed = Boolean(collapsedGroups[entry.groupId]);
+                      const groupShapeIds = entry.items.map((it) => it.shape.id);
+                      const allGroupSelected =
+                        groupShapeIds.length > 0 && groupShapeIds.every((id) => selectedSet.has(id));
+                      const allGroupHidden = entry.items.every((it) => it.shape.visible === false);
+                      const isGroupTop = entry.maxIndex === doc.shapes.length - 1;
+                      const isGroupBottom = entry.minIndex === 0;
+
+                      return (
+                        <li
+                          key={`grp-${entry.groupId}`}
+                          className={`rounded-md border overflow-hidden transition-colors ${
+                            allGroupSelected
+                              ? 'border-neutral-900 bg-neutral-50'
+                              : 'border-neutral-200 bg-surface'
+                          }`}
+                        >
+                          <div
+                            className={`flex items-center gap-1 px-1.5 py-1 min-h-[48px] bg-neutral-50/90 ${
+                              !isCollapsed ? 'border-b border-neutral-200' : ''
+                            } ${allGroupHidden ? 'opacity-55' : ''}`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCollapsedGroups((prev) => ({
+                                  ...prev,
+                                  [entry.groupId]: !prev[entry.groupId],
+                                }))
+                              }
+                              aria-expanded={!isCollapsed}
+                              aria-label={isCollapsed ? `Expand ${entry.groupName}` : `Collapse ${entry.groupName}`}
+                              className="t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70"
+                            >
+                              <ChevronRightIcon
+                                className={`w-3.5 h-3.5 transition-transform ${isCollapsed ? '' : 'rotate-90'}`}
+                              />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                setTool('select');
+                                applySelection(groupShapeIds, e.shiftKey);
+                              }}
+                              className="flex-1 min-w-0 text-left px-1 min-h-[40px] text-xs font-semibold text-neutral-900 truncate"
+                            >
+                              <span className={allGroupHidden ? 'line-through text-neutral-500' : ''}>
+                                {entry.groupName} ({entry.items.length})
+                              </span>
+                            </button>
+
+                            <div className="inline-flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => moveGroupBlock(entry.minIndex, entry.maxIndex, 1)}
+                                disabled={isGroupTop}
+                                title="Bring group forward"
+                                aria-label={`Move ${entry.groupName} up`}
+                                className="t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
+                              >
+                                <ArrowUpIcon className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveGroupBlock(entry.minIndex, entry.maxIndex, -1)}
+                                disabled={isGroupBottom}
+                                title="Send group backward"
+                                aria-label={`Move ${entry.groupName} down`}
+                                className="t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
+                              >
+                                <ArrowDownIcon className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => toggleGroupVisibility(entry.groupId)}
+                              title={allGroupHidden ? 'Show group' : 'Hide group'}
+                              aria-label={allGroupHidden ? `Show ${entry.groupName}` : `Hide ${entry.groupName}`}
+                              aria-pressed={allGroupHidden}
+                              className={`t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm transition-colors ${
+                                allGroupHidden
+                                  ? 'text-neutral-400 hover:text-neutral-800 hover:bg-neutral-200/70'
+                                  : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                              }`}
+                            >
+                              {allGroupHidden ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => ungroupById(entry.groupId)}
+                              title="Ungroup layers"
+                              className="t-press px-2 min-h-[36px] rounded-pill border border-neutral-300 bg-surface hover:bg-neutral-100 text-[11px] font-medium text-neutral-700"
+                            >
+                              Ungroup
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => deleteGroup(entry.groupId)}
+                              title="Delete group"
+                              aria-label={`Delete ${entry.groupName}`}
+                              className="t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm text-neutral-500 hover:text-red-700 hover:bg-red-50"
+                            >
+                              <TrashIcon className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          {!isCollapsed && (
+                            <ul className="pl-4 pr-1.5 py-1.5 space-y-1 bg-surface" aria-label={`${entry.groupName} layers`}>
+                              {entry.items.map(({ shape, index }) => {
+                                const active = selectedSet.has(shape.id);
+                                const isHidden = shape.visible === false;
+                                const opBadgeClass =
+                                  shape.op === 'cut'
+                                    ? 'bg-primary-100 text-primary-800 border-primary-200'
+                                    : shape.op === 'intersect'
+                                      ? 'bg-[#0f766e]/15 text-[#0f766e] border-[#0f766e]/30'
+                                      : 'bg-neutral-200/80 text-neutral-800 border-neutral-300/70';
+
+                                return (
+                                  <li
+                                    key={shape.id}
+                                    className={`flex items-center gap-1.5 px-2 py-1 min-h-[44px] rounded-md border transition-colors ${
+                                      active
+                                        ? 'border-neutral-900 bg-neutral-100'
+                                        : 'border-neutral-200/80 bg-surface hover:bg-neutral-50'
+                                    } ${isHidden ? 'opacity-55' : ''}`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        setTool('select');
+                                        applySelection([shape.id], e.shiftKey);
+                                        setOpMode(shape.op);
+                                      }}
+                                      className="flex-1 min-w-0 text-left px-1.5 min-h-[40px] text-xs font-medium text-neutral-800 truncate"
+                                    >
+                                      <span className="text-neutral-400 mr-1.5">{index + 1}.</span>
+                                      <span className={isHidden ? 'line-through text-neutral-500' : ''}>
+                                        {shape.name?.trim() || KIND_LABELS[shape.kind]}
+                                      </span>
+                                      {shape.symmetry && shape.symmetry !== 'none' && (
+                                        <span className="ml-1.5 text-[10px] font-mono text-primary-700">
+                                          {shape.symmetry === 'quad' ? '4×' : shape.symmetry === 'vertical' ? 'X' : 'Y'}
+                                        </span>
+                                      )}
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => cycleLayerOp(shape.id)}
+                                      title="Cycle boolean mode (Add → Cut → Intersect)"
+                                      aria-label={`Boolean mode ${OP_SHORT_LABEL[shape.op]}, click to cycle`}
+                                      className={`t-press px-2 min-h-[36px] min-w-[44px] rounded-sm border text-xs font-medium transition-colors ${opBadgeClass}`}
+                                    >
+                                      {OP_SHORT_LABEL[shape.op]}
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleLayerVisibility(shape.id)}
+                                      title={isHidden ? 'Show layer' : 'Hide layer'}
+                                      aria-label={isHidden ? `Show ${KIND_LABELS[shape.kind]}` : `Hide ${KIND_LABELS[shape.kind]}`}
+                                      aria-pressed={isHidden}
+                                      className={`t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm transition-colors ${
+                                        isHidden
+                                          ? 'text-neutral-400 hover:text-neutral-800 hover:bg-neutral-200/70'
+                                          : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                                      }`}
+                                    >
+                                      {isHidden ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => deleteShape(shape.id)}
+                                      title="Delete layer"
+                                      aria-label={`Delete ${KIND_LABELS[shape.kind]}`}
+                                      className="t-press inline-flex items-center justify-center min-w-[36px] min-h-[40px] rounded-sm text-neutral-500 hover:text-red-700 hover:bg-red-50"
+                                    >
+                                      <TrashIcon className="w-4 h-4" />
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </li>
+                      );
+                    }
+
+                    const { shape, index } = entry;
+                    const active = selectedSet.has(shape.id);
                     const isHidden = shape.visible === false;
                     const isTop = index === doc.shapes.length - 1;
                     const isBottom = index === 0;
@@ -2178,9 +2989,9 @@ export function LogoStudioView({
                       >
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={(e) => {
                             setTool('select');
-                            setSelectedId(shape.id);
+                            applySelection(expandGroupIds(shape.id, e.altKey), e.shiftKey);
                             setOpMode(shape.op);
                           }}
                           className="flex-1 min-w-0 text-left px-1.5 min-h-[44px] text-xs font-medium text-neutral-800 truncate"
@@ -2189,6 +3000,11 @@ export function LogoStudioView({
                           <span className={isHidden ? 'line-through text-neutral-500' : ''}>
                             {shape.name?.trim() || KIND_LABELS[shape.kind]}
                           </span>
+                          {shape.symmetry && shape.symmetry !== 'none' && (
+                            <span className="ml-1.5 text-[10px] font-mono text-primary-700">
+                              {shape.symmetry === 'quad' ? '4×' : shape.symmetry === 'vertical' ? 'X' : 'Y'}
+                            </span>
+                          )}
                         </button>
 
                         <button

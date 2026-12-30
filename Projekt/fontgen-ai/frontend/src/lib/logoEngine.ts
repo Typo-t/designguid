@@ -23,6 +23,9 @@ export interface LogoShape {
   points?: [number, number][];
   visible?: boolean;
   name?: string;
+  groupId?: string;
+  groupName?: string;
+  symmetry?: SymmetryMode;
 }
 
 export interface LogoTraceImage {
@@ -172,8 +175,8 @@ export function snapToGrid(
 // ============================================================================
 
 function normalizeAngle(deg: number): number {
-  const m = deg % 360;
-  return m < 0 ? m + 360 : m;
+  const m = ((deg % 360) + 360) % 360;
+  return m === 0 ? 0 : m;
 }
 
 function isRotationEquivalent(shape: LogoShape, rotA: number, rotB: number): boolean {
@@ -274,6 +277,112 @@ export function expandSymmetry(shapes: LogoShape[], symmetry: SymmetryMode): Log
   }
 
   return out;
+}
+
+export function mirrorShapesAcrossCanvas(
+  shapes: LogoShape[],
+  axis: 'x' | 'y',
+  makeId: (kind: LogoShapeKind) => string
+): LogoShape[] {
+  if (shapes.length === 0) return [];
+
+  const mirroredGroupIds = new Map<string, string>();
+
+  return shapes.map(s => {
+    const nextId = makeId(s.kind);
+    const rot = s.rotation ?? 0;
+    const nextRot =
+      s.kind === 'line'
+        ? round1(normalizeAngle(-rot))
+        : round1(normalizeAngle(axis === 'x' ? -rot : 180 - rot));
+    const nextX = axis === 'x' ? round1(VIEWBOX_SIZE - s.x) : s.x;
+    const nextY = axis === 'y' ? round1(VIEWBOX_SIZE - s.y) : s.y;
+
+    let nextPoints: [number, number][] | undefined;
+    if (s.points) {
+      nextPoints = s.points.map(([px, py]): [number, number] => [
+        axis === 'x' ? round1(VIEWBOX_SIZE - px) : px,
+        axis === 'y' ? round1(VIEWBOX_SIZE - py) : py,
+      ]);
+    }
+
+    let nextGroupId: string | undefined;
+    if (s.groupId) {
+      nextGroupId = mirroredGroupIds.get(s.groupId);
+      if (!nextGroupId) {
+        nextGroupId = `${s.groupId}-m-${nextId}`;
+        mirroredGroupIds.set(s.groupId, nextGroupId);
+      }
+    }
+
+    return {
+      ...s,
+      id: nextId,
+      ...(s.groupId ? { groupId: nextGroupId } : {}),
+      x: nextX,
+      y: nextY,
+      rotation: nextRot,
+      ...(nextPoints ? { points: nextPoints } : {}),
+    };
+  });
+}
+
+export function flipShapesInPlace(shapes: LogoShape[], axis: 'x' | 'y'): LogoShape[] {
+  if (shapes.length === 0) return [];
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const s of shapes) {
+    if (s.kind === 'line' && s.points && s.points.length > 0) {
+      const rot = s.rotation ?? 0;
+      for (const [px, py] of s.points) {
+        const [rx, ry] = rot ? rotatePt(px, py, s.x, s.y, rot) : [px, py];
+        if (rx < minX) minX = rx;
+        if (ry < minY) minY = ry;
+        if (rx > maxX) maxX = rx;
+        if (ry > maxY) maxY = ry;
+      }
+    } else {
+      const hw = Math.max(0, s.w) / 2;
+      const hh = Math.max(0, s.h) / 2;
+      if (s.x - hw < minX) minX = s.x - hw;
+      if (s.y - hh < minY) minY = s.y - hh;
+      if (s.x + hw > maxX) maxX = s.x + hw;
+      if (s.y + hh > maxY) maxY = s.y + hh;
+    }
+  }
+
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+
+  return shapes.map(s => {
+    const rot = s.rotation ?? 0;
+    const nextRot =
+      s.kind === 'line'
+        ? round1(normalizeAngle(-rot))
+        : round1(normalizeAngle(axis === 'x' ? -rot : 180 - rot));
+    const nextX = axis === 'x' ? round1(2 * cx - s.x) : s.x;
+    const nextY = axis === 'y' ? round1(2 * cy - s.y) : s.y;
+
+    let nextPoints: [number, number][] | undefined;
+    if (s.points) {
+      nextPoints = s.points.map(([px, py]): [number, number] => [
+        axis === 'x' ? round1(2 * cx - px) : px,
+        axis === 'y' ? round1(2 * cy - py) : py,
+      ]);
+    }
+
+    return {
+      ...s,
+      x: nextX,
+      y: nextY,
+      rotation: nextRot,
+      ...(nextPoints ? { points: nextPoints } : {}),
+    };
+  });
 }
 
 // ============================================================================
@@ -596,7 +705,9 @@ export function compileLogo(doc: LogoDoc): CompiledLogo {
   for (const shape of doc.shapes) {
     if (shape.visible === false) continue;
 
-    const layerShapes = expandSymmetry([shape], doc.symmetry);
+    const sym: SymmetryMode =
+      shape.symmetry && shape.symmetry !== 'none' ? shape.symmetry : doc.symmetry;
+    const layerShapes = expandSymmetry([shape], sym);
     visibleExpanded.push(...layerShapes);
 
     const layerPaths: CPath[] = [];
