@@ -515,12 +515,15 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
     onChange(withSnapshot(params, next));
   };
   // Ctrl/Cmd+Z undoes one step, Ctrl+Y or Ctrl+Shift+Z redoes (not while typing in a text field)
+  const root = useRef<HTMLDivElement>(null);
   const undoRef = useRef(undo), redoRef = useRef(redo);
   undoRef.current = undo;
   redoRef.current = redo;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      // only while focus is inside the editor; elsewhere the studio's own undo (App) handles the shortcut
+      if (!(e.target instanceof Node) || !root.current?.contains(e.target)) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       const k = e.key.toLowerCase();
@@ -625,7 +628,7 @@ export function GlyphEditor({ params, onChange, ai, onConnect }: GlyphEditorProp
   const hasLetterEdits = Boolean(params.edits?.[ch] || params.paths?.[ch] || params.widths?.[ch]);
 
   return (
-    <div className="space-y-3">
+    <div ref={root} className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-neutral-600" aria-label="Point legend">
         <span className="inline-flex items-center gap-1.5">
           <span className="w-3 h-3 rounded-full border-2 border-neutral-900 bg-surface inline-block shrink-0" aria-hidden="true" />
