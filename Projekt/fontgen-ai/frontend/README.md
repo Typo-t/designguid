@@ -362,3 +362,11 @@ The studio follows the UX laws of the knowledge base (`GUIDES/02_CONCEPT/ux_laws
 numbered steps (goal-gradient), presets and visible labels (recognition, Hick), "More controls" and the collapsed editor
 (progressive disclosure), instant local preview and visible chat feedback with Undo (Doherty, feedback loops), standard shortcuts
 (Jakob), 44 px targets (Fitts), detected provider and remembered alias (Tesler). Check new UI against the checklist.
+
+### Mobile containment
+
+Applies `GUIDES/03_EXECUTION/components.md` §9 and `layouting.md` §7: checked at 320 / 360 / 390 / 768 px in all four views
+(Knowledge Map, FontGen Studio, Logo Studio, Library), plus the key dialog, the save dialog and all 50 guide drawers: nothing
+leaves the viewport and the page never scrolls sideways. Primary navigation is an equal-width grid with short labels below `sm`
+(the sticky header went from 199px to 131px), the bottom action bar uses short labels below `sm`, selects are native. Repeat the
+check after UI changes (test recipe in `components.md` §9).

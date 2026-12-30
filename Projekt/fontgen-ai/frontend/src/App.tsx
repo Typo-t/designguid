@@ -278,7 +278,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
   const aiError = chatMutation.error instanceof Error ? `${chatMutation.error.message}. Check your key, model name and spending limit.` : null;
 
   const navTabClass = (v: View) =>
-    `t-press inline-flex items-center gap-2 px-4 min-h-[48px] rounded-md text-sm font-medium transition-colors ${
+    `t-press flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1 sm:px-4 min-h-[48px] rounded-md text-xs sm:text-sm font-medium transition-colors ${
       view === v
         ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
         : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
@@ -298,11 +298,11 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       {saving && <SaveDialog params={params} familyName={familyName} onClose={() => setSaving(false)} />}
 
       <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-sm border-b border-neutral-200">
-        <div className="max-w-[var(--content-max)] mx-auto px-[var(--gutter-inline)] py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-[var(--content-max)] mx-auto px-[var(--gutter-inline)] py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <button
             type="button"
             onClick={() => switchView('knowledge')}
-            className="t-press flex items-center gap-3 min-h-[48px] rounded-md text-left pr-2 hover:opacity-90"
+            className="t-press order-1 flex items-center gap-3 min-h-[48px] rounded-md text-left pr-2 hover:opacity-90"
             title="Return to Knowledge Map"
           >
             <span
@@ -324,7 +324,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
           </button>
 
           <nav
-            className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1 overflow-x-auto max-w-full"
+            className="order-3 w-full grid grid-cols-4 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1 lg:order-2 lg:w-auto lg:inline-flex lg:items-center"
             aria-label="Primary"
           >
             <button
@@ -334,7 +334,8 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
               className={navTabClass('knowledge')}
             >
               <MindmapIcon className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap">Knowledge Map</span>
+              <span className="whitespace-nowrap sm:hidden">Knowledge</span>
+              <span className="whitespace-nowrap hidden sm:inline">Knowledge Map</span>
             </button>
             <button
               type="button"
@@ -343,7 +344,8 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
               className={navTabClass('studio')}
             >
               <TypeStudioIcon className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap">FontGen Studio</span>
+              <span className="whitespace-nowrap sm:hidden">FontGen</span>
+              <span className="whitespace-nowrap hidden sm:inline">FontGen Studio</span>
             </button>
             <button
               type="button"
@@ -352,7 +354,8 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
               className={navTabClass('logo')}
             >
               <LogoStudioIcon className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap">Logo Studio</span>
+              <span className="whitespace-nowrap sm:hidden">Logo</span>
+              <span className="whitespace-nowrap hidden sm:inline">Logo Studio</span>
             </button>
             <button
               type="button"
@@ -365,7 +368,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
             </button>
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="order-2 lg:order-3 flex items-center gap-2">
             <button
               type="button"
               onClick={apiKey ? forgetKey : () => setKeyDialog(true)}
@@ -375,12 +378,14 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                   : 'border-neutral-300 bg-surface text-neutral-900 hover:border-neutral-400 hover:bg-neutral-50'
               }`}
               title={apiKey ? 'Remove the saved key from this browser' : 'Connect your own AI key'}
+              aria-label={apiKey ? undefined : 'Connect AI'}
             >
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${apiKey ? 'bg-emerald-600' : 'bg-amber-500'}`}
                 aria-hidden="true"
               />
-              <span>{apiKey ? `${API_PROVIDERS[apiType].label} · Disconnect` : 'Connect AI'}</span>
+              <span className="sm:hidden">{apiKey ? 'AI on' : 'AI'}</span>
+              <span className="hidden sm:inline">{apiKey ? `${API_PROVIDERS[apiType].label} · Disconnect` : 'Connect AI'}</span>
             </button>
             <button
               type="button"
