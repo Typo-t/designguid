@@ -30,6 +30,7 @@ import { Disclosure } from './Disclosure';
 import {
   AlertIcon,
   ArrowDownIcon,
+  ArrowLeftIcon,
   ArrowUpIcon,
   BrandKitIcon,
   CheckIcon,
@@ -59,10 +60,21 @@ export interface LogoStudioViewProps {
   brandName?: string;
   previewFontFamily?: string;
   initialDoc?: LogoDoc;
-  docKey?: number; // increments when a logo is loaded from Library
-  onDocChange?: (doc: LogoDoc) => void;
+  initialSavedId?: string | null;
+  docKey?: number;
+  onDocChange?: (doc: LogoDoc, isDirty: boolean) => void;
   onLogoSaved?: (saved: SavedLogo) => void;
   onOpenBrandKit?: (doc: LogoDoc) => void;
+  returnToBrandKit?: boolean;
+  onBackToBrandKit?: () => void;
+  onRequestConfirm?: (req: {
+    title: string;
+    description: string;
+    saveLabel?: string;
+    onSaveAndContinue?: () => void;
+    discardLabel?: string;
+    onDiscard: () => void;
+  }) => void;
 }
 
 type ToolId = 'select' | LogoShapeKind;
@@ -238,10 +250,14 @@ export function LogoStudioView({
   brandName,
   previewFontFamily,
   initialDoc,
+  initialSavedId,
   docKey,
   onDocChange,
   onLogoSaved,
   onOpenBrandKit,
+  returnToBrandKit,
+  onBackToBrandKit,
+  onRequestConfirm,
 }: LogoStudioViewProps) {
   const [history, setHistory] = useState<HistoryState>(() => ({
     past: [],
@@ -249,6 +265,8 @@ export function LogoStudioView({
     future: [],
   }));
   const doc = history.present;
+  const [savedId, setSavedId] = useState<string | null>(() => initialSavedId ?? null);
+  const [isDirty, setIsDirty] = useState(false);
 
   const [tool, setTool] = useState<ToolId>('select');
   const [opMode, setOpMode] = useState<LogoOperation>('add');
@@ -290,6 +308,8 @@ export function LogoStudioView({
         present: cloneDoc(initialDoc),
         future: [],
       });
+      setSavedId(initialSavedId ?? null);
+      setIsDirty(false);
       setSelectedId(null);
       setHoveredId(null);
       setDraftLine([]);
@@ -299,11 +319,11 @@ export function LogoStudioView({
         setWordmarkEdited(false);
       }
     }
-  }, [initialDoc, docKey]);
+  }, [initialDoc, initialSavedId, docKey]);
 
   useEffect(() => {
-    onDocChangeRef.current?.(doc);
-  }, [doc]);
+    onDocChangeRef.current?.(doc, isDirty);
+  }, [doc, isDirty]);
 
   useEffect(() => {
     if (!wordmarkEdited && brandName?.trim()) {
@@ -331,6 +351,7 @@ export function LogoStudioView({
       present: next,
       future: [],
     }));
+    setIsDirty(true);
   }, []);
 
   const setLiveDoc = useCallback((next: LogoDoc) => {
@@ -343,12 +364,14 @@ export function LogoStudioView({
       present: current,
       future: [],
     }));
+    setIsDirty(true);
   }, []);
 
   const undo = useCallback(() => {
     setHistory((h) => {
       if (h.past.length === 0) return h;
       const previous = h.past[h.past.length - 1];
+      setIsDirty(true);
       return {
         past: h.past.slice(0, -1),
         present: previous,
@@ -361,6 +384,7 @@ export function LogoStudioView({
     setHistory((h) => {
       if (h.future.length === 0) return h;
       const next = h.future[0];
+      setIsDirty(true);
       return {
         past: [...h.past.slice(-(MAX_HISTORY - 1)), h.present],
         present: next,
@@ -492,6 +516,23 @@ export function LogoStudioView({
     setSelectedId(copy.id);
   }, [commitDoc, doc, selectedShape]);
 
+  // Tool & Operation switching
+  const selectTool = useCallback((next: ToolId) => {
+    setTool(next);
+    setDrawDraft(null);
+    if (next !== 'line') setDraftLine([]);
+  }, []);
+
+  const handleSaveToLibrary = useCallback(() => {
+    const namedDoc: LogoDoc = { ...doc, name: wordmarkText.trim() || doc.name };
+    const saved = saveLogoToLibrary(namedDoc, savedId ?? undefined);
+    setSavedId(saved.id);
+    setIsDirty(false);
+    onLogoSaved?.(saved);
+    setSavedToLib(true);
+    setTimeout(() => setSavedToLib(false), 2000);
+  }, [doc, onLogoSaved, savedId, wordmarkText]);
+
   // Global keyboard shortcuts & Ctrl+V image paste
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -518,17 +559,52 @@ export function LogoStudioView({
 
       if (isEditing) return;
 
+      const key = e.key.toLowerCase();
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'z') {
+      if (mod && key === 's') {
+        e.preventDefault();
+        if (compiled.pathD) {
+          handleSaveToLibrary();
+        }
+        return;
+      }
+      if (mod && key === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
         return;
       }
-      if (mod && e.key.toLowerCase() === 'y') {
+      if (mod && key === 'y') {
         e.preventDefault();
         redo();
         return;
+      }
+      if (!mod && !e.altKey) {
+        if (key === 'v') {
+          e.preventDefault();
+          selectTool('select');
+          return;
+        }
+        if (key === 'c') {
+          e.preventDefault();
+          selectTool('circle');
+          return;
+        }
+        if (key === 'r') {
+          e.preventDefault();
+          selectTool('rect');
+          return;
+        }
+        if (key === 'p') {
+          e.preventDefault();
+          selectTool('polygon');
+          return;
+        }
+        if (key === 'l') {
+          e.preventDefault();
+          selectTool('line');
+          return;
+        }
       }
       if (e.key === 'Enter' && tool === 'line' && draftLine.length >= 2) {
         e.preventDefault();
@@ -563,7 +639,7 @@ export function LogoStudioView({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('paste', onPaste);
     };
-  }, [deleteShape, draftLine, drawDraft, finishDraftLine, loadTraceFile, redo, selectedId, tool, undo]);
+  }, [compiled.pathD, deleteShape, draftLine, drawDraft, finishDraftLine, handleSaveToLibrary, loadTraceFile, redo, selectTool, selectedId, tool, undo]);
 
   // Pointer coordinate mapping
   const clientToSvg = useCallback((clientX: number, clientY: number): [number, number] => {
@@ -576,13 +652,6 @@ export function LogoStudioView({
     return [x, y];
   }, []);
 
-  // Tool & Operation switching
-  const selectTool = (next: ToolId) => {
-    setTool(next);
-    setDrawDraft(null);
-    if (next !== 'line') setDraftLine([]);
-  };
-
   const handleOpMode = (nextOp: LogoOperation) => {
     setOpMode(nextOp);
     if (selectedShape && selectedShape.op !== nextOp) {
@@ -593,16 +662,70 @@ export function LogoStudioView({
     }
   };
 
-  const loadTemplate = (tplId: string) => {
+  const applyTemplate = (tplId: string) => {
     const tpl = LOGO_TEMPLATES.find((t) => t.id === tplId);
     if (!tpl) return;
-    commitDoc(cloneDoc(tpl.doc));
+    setHistory({
+      past: [],
+      present: cloneDoc(tpl.doc),
+      future: [],
+    });
+    setSavedId(null);
+    setIsDirty(false);
     setSelectedId(null);
     setDraftLine([]);
     setDrawDraft(null);
     if (!wordmarkEdited && !brandName?.trim()) {
       setWordmarkText(tpl.doc.name);
     }
+  };
+
+  const loadTemplate = (tplId: string) => {
+    const tpl = LOGO_TEMPLATES.find((t) => t.id === tplId);
+    if (!tpl) return;
+    if (isDirty && doc.shapes.length > 0 && onRequestConfirm) {
+      onRequestConfirm({
+        title: `Switch to "${tpl.label}" template?`,
+        description:
+          'You have unsaved edits on your current logo mark. Save it to your library before switching, or discard the changes.',
+        saveLabel: 'Save logo & switch',
+        onSaveAndContinue: () => {
+          handleSaveToLibrary();
+          applyTemplate(tplId);
+        },
+        discardLabel: 'Discard & switch',
+        onDiscard: () => applyTemplate(tplId),
+      });
+      return;
+    }
+    applyTemplate(tplId);
+  };
+
+  const applyClearCanvas = () => {
+    commitDoc({ ...doc, shapes: [] });
+    setSelectedId(null);
+    setDraftLine([]);
+    setDrawDraft(null);
+  };
+
+  const handleClearCanvas = () => {
+    if (doc.shapes.length === 0) return;
+    if (isDirty && onRequestConfirm) {
+      onRequestConfirm({
+        title: 'Clear the canvas?',
+        description:
+          'This removes all layers from your current logo mark. Save it to your library first, or discard and clear.',
+        saveLabel: 'Save logo & clear',
+        onSaveAndContinue: () => {
+          handleSaveToLibrary();
+          applyClearCanvas();
+        },
+        discardLabel: 'Discard & clear',
+        onDiscard: applyClearCanvas,
+      });
+      return;
+    }
+    applyClearCanvas();
   };
 
   // Shape property updates
@@ -1045,14 +1168,6 @@ export function LogoStudioView({
     }
   };
 
-  const handleSaveToLibrary = () => {
-    const namedDoc: LogoDoc = { ...doc, name: wordmarkText.trim() || doc.name };
-    const saved = saveLogoToLibrary(namedDoc);
-    onLogoSaved?.(saved);
-    setSavedToLib(true);
-    setTimeout(() => setSavedToLib(false), 2000);
-  };
-
   const handleOpenBrandKit = () => {
     const namedDoc: LogoDoc = { ...doc, name: wordmarkText.trim() || doc.name };
     onOpenBrandKit?.(namedDoc);
@@ -1079,12 +1194,12 @@ export function LogoStudioView({
   const selectedBounds = selectedShape ? getShapeBounds(selectedShape) : null;
   const brandIconFg = isLightHex(doc.fgColor) ? '#18181b' : '#ffffff';
 
-  const tools: { id: ToolId; label: string; icon: JSX.Element }[] = [
-    { id: 'select', label: 'Select', icon: <PointerIcon className="w-4 h-4 shrink-0" /> },
-    { id: 'circle', label: 'Circle', icon: <CircleIcon className="w-4 h-4 shrink-0" /> },
-    { id: 'rect', label: 'Squircle', icon: <SquareIcon className="w-4 h-4 shrink-0" /> },
-    { id: 'polygon', label: 'Polygon', icon: <TriangleIcon className="w-4 h-4 shrink-0" /> },
-    { id: 'line', label: 'Grid Path', icon: <PenLineIcon className="w-4 h-4 shrink-0" /> },
+  const tools: { id: ToolId; label: string; shortcut: string; icon: JSX.Element }[] = [
+    { id: 'select', label: 'Select', shortcut: 'V', icon: <PointerIcon className="w-4 h-4 shrink-0" /> },
+    { id: 'circle', label: 'Circle', shortcut: 'C', icon: <CircleIcon className="w-4 h-4 shrink-0" /> },
+    { id: 'rect', label: 'Squircle', shortcut: 'R', icon: <SquareIcon className="w-4 h-4 shrink-0" /> },
+    { id: 'polygon', label: 'Polygon', shortcut: 'P', icon: <TriangleIcon className="w-4 h-4 shrink-0" /> },
+    { id: 'line', label: 'Grid Path', shortcut: 'L', icon: <PenLineIcon className="w-4 h-4 shrink-0" /> },
   ];
 
   const gridOptions: { id: LogoGridType; label: string }[] = [
@@ -1101,7 +1216,31 @@ export function LogoStudioView({
   ];
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[1.618fr_1fr] gap-6 items-start">
+    <div className="space-y-4">
+      {returnToBrandKit && onBackToBrandKit && (
+        <div
+          className="bg-primary-50 border border-primary-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
+          role="region"
+          aria-label="Brand Kit editing session"
+        >
+          <div className="flex items-center gap-2.5 min-w-0 text-sm text-primary-900">
+            <BrandKitIcon className="w-4 h-4 text-primary-700 shrink-0" />
+            <span className="font-medium">
+              Editing logo for Brand Kit — changes sync automatically
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onBackToBrandKit}
+            className="t-press inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-md bg-neutral-900 hover:bg-neutral-800 text-neutral-50 text-xs font-semibold transition-colors shrink-0"
+          >
+            <ArrowLeftIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>Back to Brand Kit</span>
+          </button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-[1.618fr_1fr] gap-6 items-start">
       <input
         ref={fileInputRef}
         type="file"
@@ -1138,9 +1277,23 @@ export function LogoStudioView({
               );
             })}
           </div>
-          <span className="text-xs text-neutral-500">
-            {doc.shapes.length} {doc.shapes.length === 1 ? 'layer' : 'layers'} · {compiled.polygonCount} contours
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill border border-neutral-200 bg-surface-subtle text-xs font-medium text-neutral-700"
+              aria-live="polite"
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  isDirty ? 'bg-amber-500' : 'bg-emerald-600'
+                }`}
+                aria-hidden="true"
+              />
+              <span>{isDirty ? 'Unsaved edits · cached' : 'Saved'}</span>
+            </span>
+            <span className="text-xs text-neutral-500">
+              {doc.shapes.length} {doc.shapes.length === 1 ? 'layer' : 'layers'} · {compiled.polygonCount} contours
+            </span>
+          </div>
         </div>
 
         {/* 2. Primary 5-Tool Bar + Add/Cut Mode + Undo/Redo */}
@@ -1156,6 +1309,7 @@ export function LogoStudioView({
                 type="button"
                 onClick={() => selectTool(t.id)}
                 aria-pressed={tool === t.id}
+                title={`${t.label} (${t.shortcut})`}
                 className={`t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md text-xs font-medium transition-colors ${
                   tool === t.id
                     ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
@@ -1164,6 +1318,15 @@ export function LogoStudioView({
               >
                 {t.icon}
                 <span>{t.label}</span>
+                <kbd
+                  className={`hidden sm:inline text-[10px] font-mono px-1 py-0.5 rounded border leading-none ${
+                    tool === t.id
+                      ? 'border-neutral-700 bg-neutral-800 text-neutral-300'
+                      : 'border-neutral-300/80 bg-surface text-neutral-500'
+                  }`}
+                >
+                  {t.shortcut}
+                </kbd>
               </button>
             ))}
           </div>
@@ -1216,7 +1379,7 @@ export function LogoStudioView({
               </button>
             </div>
 
-            {/* Undo / Redo */}
+            {/* Undo / Redo & Clear */}
             <div className="inline-flex items-center gap-1">
               <button
                 type="button"
@@ -1237,6 +1400,16 @@ export function LogoStudioView({
                 className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md border border-neutral-200 bg-surface text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 disabled:pointer-events-none"
               >
                 <RedoIcon className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleClearCanvas}
+                disabled={doc.shapes.length === 0}
+                title="Clear canvas"
+                aria-label="Clear canvas"
+                className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md border border-neutral-200 bg-surface text-neutral-600 hover:text-red-700 hover:bg-red-50 hover:border-red-200 disabled:opacity-40 disabled:pointer-events-none"
+              >
+                <TrashIcon className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -2449,6 +2622,7 @@ export function LogoStudioView({
           </div>
         </section>
       </aside>
+      </div>
     </div>
   );
 }

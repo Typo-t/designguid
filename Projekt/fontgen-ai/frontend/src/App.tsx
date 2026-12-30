@@ -1,4 +1,4 @@
-import { ReactNode, useState, useEffect, useRef } from 'react';
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ApiKeyInput, ApiKeySubmit } from './components/ApiKeyInput';
 import { PreviewCard } from './components/PreviewCard';
@@ -15,8 +15,11 @@ import { LogoStudioView } from './components/LogoStudioView';
 import { BrandKitView } from './components/BrandKitView';
 import { CameraControl } from './components/CameraControl';
 import { PasswordGate } from './components/PasswordGate';
+import { ConfirmDialog, ConfirmDialogProps } from './components/ConfirmDialog';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import {
   AlertIcon,
+  ArrowLeftIcon,
   BrandKitIcon,
   CameraIcon,
   CameraOffIcon,
@@ -24,7 +27,9 @@ import {
   LockIcon,
   LogoStudioIcon,
   MindmapIcon,
+  RedoIcon,
   TypeStudioIcon,
+  UndoIcon,
 } from './components/Icons';
 import { ApiProvider, API_PROVIDERS, GlyphInfo, QAStatus, downloadFont } from './services/api';
 import { DEFAULT_MODELS } from './lib/llm';
@@ -35,7 +40,14 @@ import { STYLE_LABEL, StyleKey } from './lib/engine/variants';
 import { buildFamilyZip, fileSlug, styleFileName } from './lib/family';
 import { LibraryEntry } from './lib/library';
 import { LOGO_TEMPLATES, LogoDoc } from './lib/logoEngine';
-import { SavedBrandKit } from './lib/brandStore';
+import { SavedBrandKit, saveLogoToLibrary } from './lib/brandStore';
+import {
+  isEditableTarget,
+  loadFontDraft,
+  loadLogoDraft,
+  saveFontDraft,
+  saveLogoDraft,
+} from './lib/draftCache';
 
 const KEY_STORE = 'fontgen_api_key';
 const TYPE_STORE = 'fontgen_api_type';
@@ -88,24 +100,43 @@ export function App() {
 }
 
 function WorkspaceApp({ onLock }: { onLock: () => void }) {
+  const initialFontDraft = useRef<ReturnType<typeof loadFontDraft> | undefined>(undefined);
+  if (initialFontDraft.current === undefined) {
+    initialFontDraft.current = loadFontDraft();
+  }
+  const initialLogoDraft = useRef<ReturnType<typeof loadLogoDraft> | undefined>(undefined);
+  if (initialLogoDraft.current === undefined) {
+    initialLogoDraft.current = loadLogoDraft();
+  }
+
   const [view, setView] = useState<View>(getViewFromHash);
   const [saving, setSaving] = useState(false);
 
   const [logoDoc, setLogoDoc] = useState<LogoDoc>(
-    () => JSON.parse(JSON.stringify(LOGO_TEMPLATES[0].doc)) as LogoDoc
+    () =>
+      initialLogoDraft.current?.doc ??
+      (JSON.parse(JSON.stringify(LOGO_TEMPLATES[0].doc)) as LogoDoc)
+  );
+  const [logoSavedId, setLogoSavedId] = useState<string | null>(
+    () => initialLogoDraft.current?.savedId ?? null
   );
   const [logoDocKey, setLogoDocKey] = useState(0);
+  const [logoDirty, setLogoDirty] = useState(false);
   const [activeBrandKit, setActiveBrandKit] = useState<SavedBrandKit | null>(null);
   const [brandKitKey, setBrandKitKey] = useState(0);
+  const [brandDirty, setBrandDirty] = useState(false);
   const [libraryRefreshTick, setLibraryRefreshTick] = useState(0);
   const [cameraActive, setCameraActive] = useState(false);
+  const [returnToBrandKit, setReturnToBrandKit] = useState<'logo' | 'studio' | null>(null);
+  const [confirmReq, setConfirmReq] = useState<Omit<ConfirmDialogProps, 'onCancel'> | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
-  const switchView = (next: View) => {
+  const switchView = useCallback((next: View) => {
     setView(next);
     if (typeof window !== 'undefined' && window.location.hash !== `#${next}`) {
       window.history.replaceState(null, '', `#${next}`);
     }
-  };
+  }, []);
 
   useEffect(() => {
     const onHashChange = () => setView(getViewFromHash());
@@ -123,13 +154,123 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
   const [chatUndo, setChatUndo] = useState<Record<number, { params: FontParams; name: string }>>({});
   const nextId = useRef(1);
 
-  const [params, setParams] = useState<FontParams>(DEFAULT_PARAMS);
-  const [familyName, setFamilyName] = useState('Sans');
-  const [style, setStyle] = useState<StyleKey>('regular');
+  const [params, setParams] = useState<FontParams>(
+    () => initialFontDraft.current?.params ?? DEFAULT_PARAMS
+  );
+  const [familyName, setFamilyName] = useState<string>(
+    () => initialFontDraft.current?.familyName ?? 'Sans'
+  );
+  const [style, setStyle] = useState<StyleKey>(
+    () => initialFontDraft.current?.style ?? 'regular'
+  );
+  const [fontPast, setFontPast] = useState<{ params: FontParams; familyName: string }[]>([]);
+  const [fontFuture, setFontFuture] = useState<{ params: FontParams; familyName: string }[]>([]);
+  const [fontDirty, setFontDirty] = useState(false);
   const [rendered, setRendered] = useState<RenderState | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [zipBusy, setZipBusy] = useState(false);
   const urls = useRef<string[]>([]);
+
+  const updateFont = useCallback(
+    (nextParams: FontParams, nextName?: string) => {
+      setFontPast((prev) => [...prev.slice(-49), { params, familyName }]);
+      setFontFuture([]);
+      setParams(nextParams);
+      if (nextName !== undefined) setFamilyName(nextName);
+      setFontDirty(true);
+    },
+    [params, familyName]
+  );
+
+  const undoFont = useCallback(() => {
+    if (fontPast.length === 0) return;
+    const prevSnap = fontPast[fontPast.length - 1];
+    setFontPast(fontPast.slice(0, -1));
+    setFontFuture([{ params, familyName }, ...fontFuture.slice(0, 49)]);
+    setParams(prevSnap.params);
+    setFamilyName(prevSnap.familyName);
+    setFontDirty(true);
+  }, [fontPast, fontFuture, params, familyName]);
+
+  const redoFont = useCallback(() => {
+    if (fontFuture.length === 0) return;
+    const [nextSnap, ...rest] = fontFuture;
+    setFontFuture(rest);
+    setFontPast([...fontPast.slice(-49), { params, familyName }]);
+    setParams(nextSnap.params);
+    setFamilyName(nextSnap.familyName);
+    setFontDirty(true);
+  }, [fontPast, fontFuture, params, familyName]);
+
+  // Debounce-save Font draft to localStorage
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveFontDraft({ familyName, params, style });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [familyName, params, style]);
+
+  // Debounce-save Logo draft to localStorage
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveLogoDraft({ doc: logoDoc, savedId: logoSavedId });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [logoDoc, logoSavedId]);
+
+  // Global keyboard shortcuts (1-5 tabs, ? help, Studio Undo/Redo/Save)
+  useEffect(() => {
+    const TAB_KEYS: Record<string, View> = {
+      '1': 'knowledge',
+      '2': 'studio',
+      '3': 'logo',
+      '4': 'brand',
+      '5': 'library',
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (confirmReq || keyDialog || saving) return;
+
+      const editable = isEditableTarget(e.target);
+
+      if (e.key === '?' && !editable && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
+
+      if (shortcutsOpen) return;
+
+      if (!editable && !e.ctrlKey && !e.metaKey && !e.altKey && TAB_KEYS[e.key]) {
+        e.preventDefault();
+        switchView(TAB_KEYS[e.key]);
+        return;
+      }
+
+      if (view === 'studio' && !editable && (e.ctrlKey || e.metaKey) && !e.altKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === 's') {
+          e.preventDefault();
+          setSaving(true);
+          return;
+        }
+        const insideGlyphEditor =
+          e.target instanceof Element && Boolean(e.target.closest('[data-glyph-editor]'));
+        if (!e.defaultPrevented && !insideGlyphEditor) {
+          if (lower === 'z' && !e.shiftKey) {
+            e.preventDefault();
+            undoFont();
+          } else if ((lower === 'z' && e.shiftKey) || lower === 'y') {
+            e.preventDefault();
+            redoFont();
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmReq, keyDialog, saving, shortcutsOpen, view, switchView, undoFont, redoFont]);
 
   // Restore a saved key (localStorage if remembered, else sessionStorage)
   useEffect(() => {
@@ -192,8 +333,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
     onSuccess: (r, v) => {
       const id = nextId.current++;
       if (r.changes.length) {
-        setParams(r.params);
-        setFamilyName(r.familyName);
+        updateFont(r.params, r.familyName);
         setChatUndo((u) => ({ ...u, [id]: { params: v.params, name: v.name } }));
       }
       setChat((c) => [...c, { id, role: 'assistant', text: r.reply, changes: r.changes }]);
@@ -227,8 +367,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
   const undoChat = (id: number) => {
     const snap = chatUndo[id];
     if (!snap) return;
-    setParams(snap.params);
-    setFamilyName(snap.name);
+    updateFont(snap.params, snap.name);
     setChat((c) => c.map((e) => (e.id === id ? { ...e, undone: true } : e)));
     setChatUndo((u) => {
       const n = { ...u };
@@ -271,16 +410,64 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
     chatMutation.reset();
   };
 
-  const pickPreset = (preset: Preset) => {
+  const applyPreset = (preset: Preset) => {
+    setFontPast((prev) => [...prev.slice(-49), { params, familyName }]);
+    setFontFuture([]);
     setParams({ ...DEFAULT_PARAMS, ...preset.params });
     setFamilyName(preset.label);
+    setFontDirty(false);
   };
 
-  const openFromLibrary = (entry: LibraryEntry) => {
+  const pickPreset = (preset: Preset) => {
+    if (!fontDirty) {
+      applyPreset(preset);
+      return;
+    }
+    setConfirmReq({
+      title: 'Replace current font?',
+      description: 'Your current font edits are cached locally, but switching will overwrite the workspace.',
+      saveLabel: 'Download .otf & switch',
+      onSaveAndContinue: () => {
+        setConfirmReq(null);
+        void downloadCurrent().finally(() => applyPreset(preset));
+      },
+      discardLabel: 'Discard & switch',
+      onDiscard: () => {
+        setConfirmReq(null);
+        applyPreset(preset);
+      },
+    });
+  };
+
+  const applyLibraryFont = (entry: LibraryEntry) => {
+    setFontPast([]);
+    setFontFuture([]);
     setParams(entry.params);
     setFamilyName(entry.name);
     setStyle('regular');
+    setFontDirty(false);
     switchView('studio');
+  };
+
+  const openFromLibrary = (entry: LibraryEntry) => {
+    if (!fontDirty) {
+      applyLibraryFont(entry);
+      return;
+    }
+    setConfirmReq({
+      title: 'Replace current font?',
+      description: 'Your current font edits are cached locally, but switching will overwrite the workspace.',
+      saveLabel: 'Download .otf & switch',
+      onSaveAndContinue: () => {
+        setConfirmReq(null);
+        void downloadCurrent().finally(() => applyLibraryFont(entry));
+      },
+      discardLabel: 'Discard & switch',
+      onDiscard: () => {
+        setConfirmReq(null);
+        applyLibraryFont(entry);
+      },
+    });
   };
 
   const downloadFamily = async () => {
@@ -320,6 +507,8 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
         />
       )}
       {saving && <SaveDialog params={params} familyName={familyName} onClose={() => setSaving(false)} />}
+      {confirmReq && <ConfirmDialog {...confirmReq} onCancel={() => setConfirmReq(null)} />}
+      {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
 
       <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-sm border-b border-neutral-200">
         <div className="max-w-[var(--content-max)] mx-auto px-[var(--gutter-inline)] py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -398,14 +587,14 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
             </button>
           </nav>
 
-          <div className="order-2 lg:order-3 flex items-center gap-2">
+          <div className="order-2 lg:order-3 flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setCameraActive((prev) => !prev)}
               aria-pressed={cameraActive}
               aria-label={cameraActive ? 'Stop camera gesture control' : 'Start camera gesture control'}
               title="Toggle 100% local camera gesture control"
-              className={`t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md border transition-colors ${
+              className={`t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-[48px] sm:min-h-[48px] rounded-md border transition-colors ${
                 cameraActive
                   ? 'bg-primary-600 hover:bg-primary-700 border-primary-600 text-white shadow-elevation-1'
                   : 'border-neutral-200 bg-surface hover:bg-neutral-100 hover:border-neutral-300 text-neutral-600 hover:text-neutral-900'
@@ -416,7 +605,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
             <button
               type="button"
               onClick={apiKey ? forgetKey : () => setKeyDialog(true)}
-              className={`t-press inline-flex items-center gap-2 px-3.5 min-h-[48px] rounded-md border text-xs font-medium transition-colors ${
+              className={`t-press inline-flex items-center gap-2 px-3 sm:px-3.5 min-h-[44px] sm:min-h-[48px] rounded-md border text-xs font-medium transition-colors ${
                 apiKey
                   ? 'border-neutral-200 bg-surface-subtle text-neutral-700 hover:border-neutral-300 hover:bg-neutral-100'
                   : 'border-neutral-300 bg-surface text-neutral-900 hover:border-neutral-400 hover:bg-neutral-50'
@@ -433,10 +622,24 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
             </button>
             <button
               type="button"
+              onClick={() => setShortcutsOpen((prev) => !prev)}
+              aria-pressed={shortcutsOpen}
+              title="Keyboard shortcuts (?)"
+              aria-label="Keyboard shortcuts"
+              className={`t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-[48px] sm:min-h-[48px] rounded-md border text-sm font-mono font-semibold transition-colors ${
+                shortcutsOpen
+                  ? 'bg-neutral-900 border-neutral-900 text-neutral-50 shadow-elevation-1'
+                  : 'border-neutral-200 bg-surface hover:bg-neutral-100 hover:border-neutral-300 text-neutral-600 hover:text-neutral-900'
+              }`}
+            >
+              ?
+            </button>
+            <button
+              type="button"
               onClick={onLock}
               title="Lock workspace"
               aria-label="Lock workspace"
-              className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 hover:border-neutral-300 text-neutral-600 hover:text-neutral-900 transition-colors"
+              className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-[48px] sm:min-h-[48px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 hover:border-neutral-300 text-neutral-600 hover:text-neutral-900 transition-colors"
             >
               <LockIcon className="w-4 h-4" />
             </button>
@@ -460,15 +663,44 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
             brandName={familyName}
             previewFontFamily={rendered ? 'FontGenPreview' : undefined}
             initialDoc={logoDoc}
+            initialSavedId={logoSavedId}
             docKey={logoDocKey}
-            onDocChange={setLogoDoc}
-            onLogoSaved={() => setLibraryRefreshTick((n) => n + 1)}
+            onDocChange={(d, dirty) => {
+              setLogoDoc(d);
+              setLogoDirty(dirty);
+            }}
+            onLogoSaved={(saved) => {
+              setLogoSavedId(saved.id);
+              setLogoDirty(false);
+              setLibraryRefreshTick((n) => n + 1);
+            }}
             onOpenBrandKit={(d) => {
               setLogoDoc(d);
               setActiveBrandKit(null);
               setBrandKitKey((k) => k + 1);
+              setReturnToBrandKit(null);
               switchView('brand');
             }}
+            returnToBrandKit={returnToBrandKit === 'logo'}
+            onBackToBrandKit={() => {
+              setReturnToBrandKit(null);
+              switchView('brand');
+            }}
+            onRequestConfirm={(req) =>
+              setConfirmReq({
+                ...req,
+                onSaveAndContinue: req.onSaveAndContinue
+                  ? () => {
+                      setConfirmReq(null);
+                      req.onSaveAndContinue?.();
+                    }
+                  : undefined,
+                onDiscard: () => {
+                  setConfirmReq(null);
+                  req.onDiscard();
+                },
+              })
+            }
           />
         </main>
       )}
@@ -481,16 +713,21 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
             activeFontParams={params}
             initialKit={activeBrandKit}
             kitKey={brandKitKey}
-            onKitSaved={() => setLibraryRefreshTick((n) => n + 1)}
-            onOpenLogoStudio={(doc) => {
-              setLogoDoc(doc);
+            onKitSaved={() => {
+              setBrandDirty(false);
+              setLibraryRefreshTick((n) => n + 1);
+            }}
+            onDirtyChange={setBrandDirty}
+            onOpenLogoStudio={(d) => {
+              setLogoDoc(d);
               setLogoDocKey((k) => k + 1);
+              setReturnToBrandKit('logo');
               switchView('logo');
             }}
-            onOpenFontStudio={(name, p) => {
-              setFamilyName(name);
+            onOpenFontStudio={(n, p) => {
+              setFamilyName(n);
               setParams(p);
-              setStyle('regular');
+              setReturnToBrandKit('studio');
               switchView('studio');
             }}
           />
@@ -502,9 +739,34 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
           <LibraryView
             onOpen={openFromLibrary}
             onOpenLogo={(saved) => {
-              setLogoDoc(saved.doc);
-              setLogoDocKey((k) => k + 1);
-              switchView('logo');
+              const applyLogo = () => {
+                setLogoDoc(saved.doc);
+                setLogoSavedId(saved.id);
+                setLogoDocKey((k) => k + 1);
+                setLogoDirty(false);
+                switchView('logo');
+              };
+              if (!logoDirty) {
+                applyLogo();
+                return;
+              }
+              setConfirmReq({
+                title: 'Replace current logo?',
+                description:
+                  'You have unsaved changes in Logo Studio. Save your current logo to the library or discard before switching.',
+                saveLabel: 'Save current logo & switch',
+                onSaveAndContinue: () => {
+                  saveLogoToLibrary(logoDoc, logoSavedId ?? undefined);
+                  setLibraryRefreshTick((n) => n + 1);
+                  setConfirmReq(null);
+                  applyLogo();
+                },
+                discardLabel: 'Discard & switch',
+                onDiscard: () => {
+                  setConfirmReq(null);
+                  applyLogo();
+                },
+              });
             }}
             onUseLogoInBrandKit={(saved) => {
               setLogoDoc(saved.doc);
@@ -513,9 +775,26 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
               switchView('brand');
             }}
             onOpenBrandKit={(kit) => {
-              setActiveBrandKit(kit);
-              setBrandKitKey((k) => k + 1);
-              switchView('brand');
+              const applyKit = () => {
+                setActiveBrandKit(kit);
+                setBrandKitKey((k) => k + 1);
+                setBrandDirty(false);
+                switchView('brand');
+              };
+              if (!brandDirty) {
+                applyKit();
+                return;
+              }
+              setConfirmReq({
+                title: 'Switch Brand Kit?',
+                description:
+                  'You have unsaved changes in Brand Kit. Switching will replace your current workspace with the selected kit.',
+                discardLabel: 'Switch Brand Kit',
+                onDiscard: () => {
+                  setConfirmReq(null);
+                  applyKit();
+                },
+              });
             }}
             refreshTick={libraryRefreshTick}
           />
@@ -524,10 +803,71 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
 
       {view === 'studio' && (
         <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6 pb-28 lg:pb-8 grid grid-cols-1 lg:grid-cols-[1.618fr_1fr] gap-6 items-start">
+          <div className="lg:col-span-2 space-y-3 min-w-0">
+            {returnToBrandKit === 'studio' && (
+              <div className="bg-primary-50 border border-primary-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-sm font-medium text-primary-900">
+                  Editing font for Brand Kit — changes sync automatically
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReturnToBrandKit(null);
+                    switchView('brand');
+                  }}
+                  className="t-press inline-flex items-center gap-2 px-3.5 min-h-[44px] rounded-md bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold shadow-elevation-1 transition-colors"
+                >
+                  <ArrowLeftIcon className="w-4 h-4 shrink-0" />
+                  <span>Back to Brand Kit</span>
+                </button>
+              </div>
+            )}
+
+            <div className="bg-surface border border-neutral-200 rounded-lg px-3.5 py-2 shadow-elevation-1 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={undoFont}
+                  disabled={fontPast.length === 0}
+                  title="Undo font change (Ctrl/Cmd+Z)"
+                  aria-label="Undo font change"
+                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 text-xs font-medium text-neutral-800 disabled:opacity-45 disabled:pointer-events-none transition-colors"
+                >
+                  <UndoIcon className="w-4 h-4 shrink-0" />
+                  <span>Undo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={redoFont}
+                  disabled={fontFuture.length === 0}
+                  title="Redo font change (Ctrl/Cmd+Shift+Z)"
+                  aria-label="Redo font change"
+                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 text-xs font-medium text-neutral-800 disabled:opacity-45 disabled:pointer-events-none transition-colors"
+                >
+                  <RedoIcon className="w-4 h-4 shrink-0" />
+                  <span>Redo</span>
+                </button>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill border text-xs font-medium ${
+                  fontDirty
+                    ? 'bg-primary-50 border-primary-200 text-primary-800'
+                    : 'bg-neutral-100 border-neutral-200 text-neutral-600'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${fontDirty ? 'bg-primary-600' : 'bg-emerald-600'}`}
+                  aria-hidden="true"
+                />
+                {fontDirty ? 'Draft cached' : 'Ready'}
+              </span>
+            </div>
+          </div>
+
           <div className="min-w-0 lg:sticky lg:top-20">
             <PreviewCard
               name={familyName}
-              onNameChange={setFamilyName}
+              onNameChange={(nextName) => updateFont(params, nextName)}
               style={style}
               onStyleChange={setStyle}
               fontUrl={rendered?.fontUrl}
@@ -577,18 +917,20 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
             </Step>
 
             <Step n={3} title="Fine-tune & edit glyphs" hint="Adjust global metrics or sculpt individual letterforms">
-              <TuneControls params={params} onChange={setParams} />
+              <TuneControls params={params} onChange={(next) => updateFont(next)} />
               <Disclosure
                 title="Edit letter shapes (advanced)"
                 hint="Inspect contours and reshape individual glyphs"
                 lazy
               >
-                <GlyphEditor
-                  params={params}
-                  onChange={setParams}
-                  ai={apiKey ? { apiKey, provider: apiType, model } : null}
-                  onConnect={() => setKeyDialog(true)}
-                />
+                <div data-glyph-editor="true">
+                  <GlyphEditor
+                    params={params}
+                    onChange={(next) => updateFont(next)}
+                    ai={apiKey ? { apiKey, provider: apiType, model } : null}
+                    onConnect={() => setKeyDialog(true)}
+                  />
+                </div>
               </Disclosure>
             </Step>
           </div>

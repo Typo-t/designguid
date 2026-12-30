@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BRAND_PALETTE_PRESETS,
   BrandColors,
@@ -25,13 +25,16 @@ import { Disclosure } from './Disclosure';
 import {
   AlertIcon,
   ArchiveIcon,
+  ArrowRightIcon,
   BrandKitIcon,
   CheckIcon,
   CopyIcon,
   LogoStudioIcon,
   PaletteIcon,
+  RedoIcon,
   SaveIcon,
   TypeStudioIcon,
+  UndoIcon,
 } from './Icons';
 
 export interface BrandKitViewProps {
@@ -41,8 +44,83 @@ export interface BrandKitViewProps {
   initialKit?: SavedBrandKit | null;
   kitKey?: number;
   onKitSaved?: (kit: SavedBrandKit) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onOpenLogoStudio?: (doc: LogoDoc) => void;
   onOpenFontStudio?: (name: string, params: FontParams) => void;
+}
+
+const BRAND_DRAFT_KEY = 'brandhub_draft_brand_v1';
+const MAX_HISTORY = 50;
+
+interface BrandKitSnapshot {
+  brandName: string;
+  tagline: string;
+  colors: BrandColors;
+  logoSource: string;
+  logoDoc: LogoDoc;
+  selectedLogoId: string | null;
+  fontSource: string;
+  fontName: string;
+  fontParams: FontParams;
+}
+
+interface BrandKitHistory {
+  past: BrandKitSnapshot[];
+  present: BrandKitSnapshot;
+  future: BrandKitSnapshot[];
+}
+
+function cloneSnapshot(snap: BrandKitSnapshot): BrandKitSnapshot {
+  return JSON.parse(JSON.stringify(snap)) as BrandKitSnapshot;
+}
+
+function readBrandDraft(): BrandKitSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(BRAND_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<BrandKitSnapshot> | null;
+    if (
+      !parsed ||
+      typeof parsed.brandName !== 'string' ||
+      typeof parsed.tagline !== 'string' ||
+      !parsed.colors ||
+      typeof parsed.colors.primary !== 'string' ||
+      typeof parsed.colors.accent !== 'string' ||
+      typeof parsed.colors.surface !== 'string' ||
+      typeof parsed.colors.ink !== 'string' ||
+      typeof parsed.logoSource !== 'string' ||
+      !parsed.logoDoc ||
+      !Array.isArray(parsed.logoDoc.shapes) ||
+      typeof parsed.fontSource !== 'string' ||
+      typeof parsed.fontName !== 'string' ||
+      !parsed.fontParams
+    ) {
+      return null;
+    }
+    return {
+      brandName: parsed.brandName,
+      tagline: parsed.tagline,
+      colors: parsed.colors,
+      logoSource: parsed.logoSource,
+      logoDoc: parsed.logoDoc,
+      selectedLogoId: typeof parsed.selectedLogoId === 'string' ? parsed.selectedLogoId : null,
+      fontSource: parsed.fontSource,
+      fontName: parsed.fontName,
+      fontParams: parsed.fontParams,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeBrandDraft(snap: BrandKitSnapshot): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(BRAND_DRAFT_KEY, JSON.stringify(snap));
+  } catch {
+    // Ignore quota or private-mode errors safely.
+  }
 }
 
 const STARTER_TEMPLATES = LOGO_TEMPLATES.filter(
@@ -237,48 +315,69 @@ export function BrandKitView({
   initialKit = null,
   kitKey = 0,
   onKitSaved,
+  onDirtyChange,
   onOpenLogoStudio,
   onOpenFontStudio,
 }: BrandKitViewProps) {
   const [savedLogos, setSavedLogos] = useState<SavedLogo[]>(() => loadSavedLogos());
   const [libraryFonts, setLibraryFonts] = useState<LibraryEntry[]>([]);
 
-  const [logoSource, setLogoSource] = useState<string>(() =>
-    initialKit ? 'kit' : 'studio'
-  );
-  const [customLogoDoc, setCustomLogoDoc] = useState<LogoDoc>(
-    () => initialKit?.logoDoc ?? activeLogoDoc
-  );
-  const [selectedLogoId, setSelectedLogoId] = useState<string | null>(
-    () => initialKit?.logoId ?? null
-  );
-
-  const [fontSource, setFontSource] = useState<string>(() =>
-    initialKit ? 'kit' : 'studio'
-  );
-  const [customFontName, setCustomFontName] = useState<string>(
-    () => initialKit?.fontName ?? activeFontName
-  );
-  const [customFontParams, setCustomFontParams] = useState<FontParams>(
-    () => initialKit?.fontParams ?? activeFontParams
-  );
-
-  const [brandName, setBrandName] = useState<string>(
-    () =>
-      initialKit?.name ??
-      (activeLogoDoc.name && activeLogoDoc.name !== 'Untitled Mark'
+  const buildStudioSnapshot = (): BrandKitSnapshot => ({
+    brandName:
+      activeLogoDoc.name && activeLogoDoc.name !== 'Untitled Mark'
         ? activeLogoDoc.name
-        : activeFontName || 'Atelier Nord')
-  );
-  const [tagline, setTagline] = useState<string>(
-    () => initialKit?.tagline ?? 'Design System & Visual Identity'
-  );
-  const [colors, setColors] = useState<BrandColors>(
-    () => initialKit?.colors ?? DEFAULT_BRAND_COLORS
-  );
-  const [editingKitId, setEditingKitId] = useState<string | undefined>(
-    () => initialKit?.id
-  );
+        : activeFontName || 'Atelier Nord',
+    tagline: 'Design System & Visual Identity',
+    colors: { ...DEFAULT_BRAND_COLORS },
+    logoSource: 'studio',
+    logoDoc: activeLogoDoc,
+    selectedLogoId: null,
+    fontSource: 'studio',
+    fontName: activeFontName,
+    fontParams: activeFontParams,
+  });
+
+  const buildKitSnapshot = (kit: SavedBrandKit): BrandKitSnapshot => ({
+    brandName: kit.name,
+    tagline: kit.tagline,
+    colors: { ...kit.colors },
+    logoSource: 'kit',
+    logoDoc: kit.logoDoc,
+    selectedLogoId: kit.logoId,
+    fontSource: 'kit',
+    fontName: kit.fontName,
+    fontParams: kit.fontParams,
+  });
+
+  const initialRestoredRef = useRef<boolean>(false);
+
+  const [history, setHistory] = useState<BrandKitHistory>(() => {
+    if (initialKit) {
+      return { past: [], present: cloneSnapshot(buildKitSnapshot(initialKit)), future: [] };
+    }
+    const cached = readBrandDraft();
+    if (cached) {
+      initialRestoredRef.current = true;
+      return { past: [], present: cloneSnapshot(cached), future: [] };
+    }
+    return { past: [], present: cloneSnapshot(buildStudioSnapshot()), future: [] };
+  });
+
+  const snap = history.present;
+  const {
+    brandName,
+    tagline,
+    colors,
+    logoSource,
+    logoDoc: customLogoDoc,
+    selectedLogoId,
+    fontSource,
+    fontName: customFontName,
+    fontParams: customFontParams,
+  } = snap;
+
+  const [savedKitId, setSavedKitId] = useState<string | null>(() => initialKit?.id ?? null);
+  const [isDirty, setIsDirty] = useState<boolean>(() => !initialKit && initialRestoredRef.current);
 
   const [fontReady, setFontReady] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState(false);
@@ -287,34 +386,116 @@ export function BrandKitView({
 
   const activeFaceRef = useRef<FontFace | null>(null);
   const activeUrlRef = useRef<string | null>(null);
+  const lastCoalesceRef = useRef<{ key: string; at: number } | null>(null);
+  const lastKitKeyRef = useRef<{ kitId: string | null; key: number }>({
+    kitId: initialKit?.id ?? null,
+    key: kitKey,
+  });
+  const hasEditedRef = useRef<boolean>(false);
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  onDirtyChangeRef.current = onDirtyChange;
 
-  // Sync when initialKit or kitKey changes
+  const updateSnapshot = useCallback(
+    (updater: (prev: BrandKitSnapshot) => BrandKitSnapshot, coalesceKey?: string) => {
+      const now = Date.now();
+      const last = lastCoalesceRef.current;
+      const canCoalesce =
+        Boolean(coalesceKey) &&
+        last !== null &&
+        last.key === coalesceKey &&
+        now - last.at < 700;
+
+      setHistory((h) => {
+        const next = updater(h.present);
+        if (canCoalesce) {
+          return { ...h, present: next };
+        }
+        return {
+          past: [...h.past.slice(-(MAX_HISTORY - 1)), cloneSnapshot(h.present)],
+          present: next,
+          future: [],
+        };
+      });
+      lastCoalesceRef.current = coalesceKey ? { key: coalesceKey, at: now } : null;
+      hasEditedRef.current = true;
+      setIsDirty(true);
+    },
+    []
+  );
+
+  const undo = useCallback(() => {
+    lastCoalesceRef.current = null;
+    setHistory((h) => {
+      if (h.past.length === 0) return h;
+      const previous = h.past[h.past.length - 1];
+      hasEditedRef.current = true;
+      setIsDirty(true);
+      return {
+        past: h.past.slice(0, -1),
+        present: previous,
+        future: [h.present, ...h.future.slice(0, MAX_HISTORY - 1)],
+      };
+    });
+  }, []);
+
+  const redo = useCallback(() => {
+    lastCoalesceRef.current = null;
+    setHistory((h) => {
+      if (h.future.length === 0) return h;
+      const next = h.future[0];
+      hasEditedRef.current = true;
+      setIsDirty(true);
+      return {
+        past: [...h.past.slice(-(MAX_HISTORY - 1)), h.present],
+        present: next,
+        future: h.future.slice(1),
+      };
+    });
+  }, []);
+
+  // Notify parent when dirty state changes
   useEffect(() => {
+    onDirtyChangeRef.current?.(isDirty);
+  }, [isDirty]);
+
+  // Debounce-save Brand Kit draft to localStorage whenever edited
+  useEffect(() => {
+    if (!hasEditedRef.current) return;
+    const timer = window.setTimeout(() => {
+      writeBrandDraft(snap);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [snap]);
+
+  // Sync when initialKit or kitKey explicitly changes after mount
+  useEffect(() => {
+    const nextKitId = initialKit?.id ?? null;
+    if (
+      lastKitKeyRef.current.kitId === nextKitId &&
+      lastKitKeyRef.current.key === kitKey
+    ) {
+      return;
+    }
+    lastKitKeyRef.current = { kitId: nextKitId, key: kitKey };
+    lastCoalesceRef.current = null;
+    hasEditedRef.current = false;
     setSavedLogos(loadSavedLogos());
     if (initialKit) {
-      setLogoSource('kit');
-      setCustomLogoDoc(initialKit.logoDoc);
-      setSelectedLogoId(initialKit.logoId);
-      setFontSource('kit');
-      setCustomFontName(initialKit.fontName);
-      setCustomFontParams(initialKit.fontParams);
-      setBrandName(initialKit.name);
-      setTagline(initialKit.tagline);
-      setColors(initialKit.colors);
-      setEditingKitId(initialKit.id);
+      setHistory({
+        past: [],
+        present: cloneSnapshot(buildKitSnapshot(initialKit)),
+        future: [],
+      });
+      setSavedKitId(initialKit.id);
+      setIsDirty(false);
     } else {
-      setLogoSource('studio');
-      setCustomLogoDoc(activeLogoDoc);
-      setSelectedLogoId(null);
-      setFontSource('studio');
-      setCustomFontName(activeFontName);
-      setCustomFontParams(activeFontParams);
-      setBrandName(
-        activeLogoDoc.name && activeLogoDoc.name !== 'Untitled Mark'
-          ? activeLogoDoc.name
-          : activeFontName || 'Atelier Nord'
-      );
-      setEditingKitId(undefined);
+      setHistory({
+        past: [],
+        present: cloneSnapshot(buildStudioSnapshot()),
+        future: [],
+      });
+      setSavedKitId(null);
+      setIsDirty(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialKit, kitKey]);
@@ -425,10 +606,16 @@ export function BrandKitView({
   );
 
   const updateColor = (key: keyof BrandColors, value: string) => {
-    setColors((prev) => ({ ...prev, [key]: value }));
+    updateSnapshot(
+      (prev) => ({
+        ...prev,
+        colors: { ...prev.colors, [key]: value },
+      }),
+      `color:${key}`
+    );
   };
 
-  const handleSaveKit = () => {
+  const handleSaveKit = useCallback(() => {
     const saved = saveBrandKit(
       {
         name: displayBrandName,
@@ -439,13 +626,63 @@ export function BrandKitView({
         fontParams: effectiveFontParams,
         colors,
       },
-      editingKitId
+      savedKitId ?? undefined
     );
-    setEditingKitId(saved.id);
+    setSavedKitId(saved.id);
+    setIsDirty(false);
+    writeBrandDraft(snap);
     onKitSaved?.(saved);
     setSavedFeedback(true);
     window.setTimeout(() => setSavedFeedback(false), 2400);
-  };
+  }, [
+    colors,
+    displayBrandName,
+    displayTagline,
+    effectiveFontName,
+    effectiveFontParams,
+    effectiveLogoDoc,
+    onKitSaved,
+    savedKitId,
+    selectedLogoId,
+    snap,
+  ]);
+
+  // Global keyboard shortcuts: Undo / Redo / Quick Save
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+
+      if (key === 's') {
+        e.preventDefault();
+        handleSaveKit();
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isEditing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditing) return;
+
+      if (key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (key === 'y') {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSaveKit, redo, undo]);
 
   const handleDownloadZip = async () => {
     setZipBusy(true);
@@ -502,8 +739,42 @@ export function BrandKitView({
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 text-xs text-neutral-500">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill bg-neutral-100 border border-neutral-200 text-neutral-700 font-medium">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+          <div className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              onClick={undo}
+              disabled={history.past.length === 0}
+              title="Undo (Ctrl+Z)"
+              aria-label="Undo"
+              className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md border border-neutral-200 bg-surface text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 disabled:pointer-events-none"
+            >
+              <UndoIcon className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={history.future.length === 0}
+              title="Redo (Ctrl+Y)"
+              aria-label="Redo"
+              className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md border border-neutral-200 bg-surface text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 disabled:pointer-events-none"
+            >
+              <RedoIcon className="w-4 h-4" />
+            </button>
+          </div>
+          <span
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-pill border border-neutral-200 bg-surface-subtle text-neutral-700 font-medium"
+            aria-live="polite"
+          >
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                isDirty ? 'bg-amber-500' : 'bg-emerald-600'
+              }`}
+              aria-hidden="true"
+            />
+            <span>{isDirty ? 'Draft cached' : 'Saved'}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-pill bg-neutral-100 border border-neutral-200 text-neutral-700 font-medium">
             <PaletteIcon className="w-3.5 h-3.5" />
             <span>WCAG AA live check</span>
           </span>
@@ -524,10 +795,11 @@ export function BrandKitView({
                 <button
                   type="button"
                   onClick={() => onOpenLogoStudio(effectiveLogoDoc)}
-                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md border border-neutral-200 bg-surface-subtle hover:bg-neutral-100 text-xs font-medium text-neutral-800 transition-colors"
+                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md bg-neutral-900 hover:bg-neutral-800 text-xs font-semibold text-neutral-50 shadow-elevation-1 transition-colors"
                 >
                   <LogoStudioIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>Edit Logo</span>
+                  <span>Edit in Logo Studio</span>
+                  <ArrowRightIcon className="w-3.5 h-3.5 shrink-0" />
                 </button>
               )
             }
@@ -539,8 +811,11 @@ export function BrandKitView({
                 doc={activeLogoDoc}
                 selected={logoSource === 'studio'}
                 onSelect={() => {
-                  setLogoSource('studio');
-                  setSelectedLogoId(null);
+                  updateSnapshot((prev) => ({
+                    ...prev,
+                    logoSource: 'studio',
+                    selectedLogoId: null,
+                  }));
                 }}
               />
 
@@ -552,9 +827,12 @@ export function BrandKitView({
                   doc={saved.doc}
                   selected={logoSource === `saved:${saved.id}`}
                   onSelect={() => {
-                    setLogoSource(`saved:${saved.id}`);
-                    setCustomLogoDoc(saved.doc);
-                    setSelectedLogoId(saved.id);
+                    updateSnapshot((prev) => ({
+                      ...prev,
+                      logoSource: `saved:${saved.id}`,
+                      logoDoc: saved.doc,
+                      selectedLogoId: saved.id,
+                    }));
                   }}
                 />
               ))}
@@ -567,9 +845,12 @@ export function BrandKitView({
                   doc={tpl.doc}
                   selected={logoSource === `tpl:${tpl.id}`}
                   onSelect={() => {
-                    setLogoSource(`tpl:${tpl.id}`);
-                    setCustomLogoDoc(tpl.doc);
-                    setSelectedLogoId(null);
+                    updateSnapshot((prev) => ({
+                      ...prev,
+                      logoSource: `tpl:${tpl.id}`,
+                      logoDoc: tpl.doc,
+                      selectedLogoId: null,
+                    }));
                   }}
                 />
               ))}
@@ -586,10 +867,11 @@ export function BrandKitView({
                 <button
                   type="button"
                   onClick={() => onOpenFontStudio(effectiveFontName, effectiveFontParams)}
-                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md border border-neutral-200 bg-surface-subtle hover:bg-neutral-100 text-xs font-medium text-neutral-800 transition-colors"
+                  className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md bg-neutral-900 hover:bg-neutral-800 text-xs font-semibold text-neutral-50 shadow-elevation-1 transition-colors"
                 >
                   <TypeStudioIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>Edit Font</span>
+                  <span>Edit in Font Studio</span>
+                  <ArrowRightIcon className="w-3.5 h-3.5 shrink-0" />
                 </button>
               )
             }
@@ -597,7 +879,9 @@ export function BrandKitView({
             <div className="space-y-3">
               <button
                 type="button"
-                onClick={() => setFontSource('studio')}
+                onClick={() =>
+                  updateSnapshot((prev) => ({ ...prev, fontSource: 'studio' }))
+                }
                 aria-pressed={fontSource === 'studio'}
                 className={`t-press w-full flex items-center justify-between gap-3 px-3.5 min-h-[48px] rounded-md border text-left transition-colors ${
                   fontSource === 'studio'
@@ -636,14 +920,17 @@ export function BrandKitView({
                     onChange={(e) => {
                       const val = e.target.value;
                       if (!val) {
-                        setFontSource('studio');
+                        updateSnapshot((prev) => ({ ...prev, fontSource: 'studio' }));
                         return;
                       }
                       const entry = libraryFonts.find((f) => `lib:${f.id}` === val);
                       if (entry) {
-                        setFontSource(val);
-                        setCustomFontName(entry.name);
-                        setCustomFontParams(entry.params);
+                        updateSnapshot((prev) => ({
+                          ...prev,
+                          fontSource: val,
+                          fontName: entry.name,
+                          fontParams: entry.params,
+                        }));
                       }
                     }}
                     className="w-full min-h-[48px] px-3 rounded-md border border-neutral-300 bg-surface text-sm text-neutral-900"
@@ -686,7 +973,10 @@ export function BrandKitView({
                     id="brandkit-name"
                     type="text"
                     value={brandName}
-                    onChange={(e) => setBrandName(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      updateSnapshot((prev) => ({ ...prev, brandName: val }), 'brandName');
+                    }}
                     placeholder="e.g. Atelier Nord"
                     maxLength={48}
                     className="w-full min-h-[48px] px-3.5 rounded-md border border-neutral-300 bg-surface text-sm font-medium text-neutral-900 placeholder:text-neutral-400"
@@ -703,7 +993,10 @@ export function BrandKitView({
                     id="brandkit-tagline"
                     type="text"
                     value={tagline}
-                    onChange={(e) => setTagline(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      updateSnapshot((prev) => ({ ...prev, tagline: val }), 'tagline');
+                    }}
                     placeholder="e.g. Form follows function"
                     maxLength={80}
                     className="w-full min-h-[48px] px-3.5 rounded-md border border-neutral-300 bg-surface text-sm text-neutral-900 placeholder:text-neutral-400"
@@ -726,7 +1019,12 @@ export function BrandKitView({
                       <button
                         key={preset.id}
                         type="button"
-                        onClick={() => setColors(preset.colors)}
+                        onClick={() =>
+                          updateSnapshot((prev) => ({
+                            ...prev,
+                            colors: { ...preset.colors },
+                          }))
+                        }
                         aria-pressed={isActive}
                         className={`t-press inline-flex items-center gap-2 px-3 min-h-[48px] rounded-md border text-xs font-medium transition-colors ${
                           isActive

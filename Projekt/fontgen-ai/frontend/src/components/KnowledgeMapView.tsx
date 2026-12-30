@@ -35,6 +35,7 @@ import {
   KnowledgeAiResult,
   askKnowledgeAi,
 } from '../lib/knowledgeAi';
+import { isEditableTarget } from '../lib/draftCache';
 
 export interface KnowledgeMapViewProps {
   onOpenStudio: () => void;
@@ -543,12 +544,31 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
 
   // Mindmap viewport pan & zoom
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const aiInputRef = useRef<HTMLInputElement | null>(null);
   const [transform, setTransform] = useState({ x: 16, y: 16, scale: 0.92 });
   const [dragging, setDragging] = useState(false);
   const dragOrigin = useRef<{ pointerId: number; startX: number; startY: number; origX: number; origY: number } | null>(
     null
   );
   const hasFittedOnce = useRef(false);
+
+  // Keyboard shortcuts: / focuses search, Ctrl/Cmd+K focuses Ask AI
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        aiInputRef.current?.focus();
+        return;
+      }
+      if (e.key === '/' && !isEditableTarget(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -963,14 +983,23 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
             <div className="relative flex-1 min-w-[220px]">
               <SparkIcon className="w-4 h-4 text-primary-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                ref={aiInputRef}
                 type="text"
                 value={aiQuestion}
                 onChange={(e) => setAiQuestion(e.target.value)}
                 placeholder="Ask AI about any principle, rule or UX pattern…"
                 aria-label="Ask AI about any principle, rule or UX pattern"
                 disabled={aiBusy}
-                className="w-full min-h-[48px] pl-10 pr-11 rounded-md border border-neutral-300 bg-surface-subtle text-sm text-neutral-900 placeholder:text-neutral-500 focus:bg-surface focus:border-primary-600 disabled:opacity-70 transition-colors"
+                className="w-full min-h-[48px] pl-10 pr-12 rounded-md border border-neutral-300 bg-surface-subtle text-sm text-neutral-900 placeholder:text-neutral-500 focus:bg-surface focus:border-primary-600 disabled:opacity-70 transition-colors"
               />
+              {!aiQuestion && !aiBusy && (
+                <kbd
+                  aria-hidden="true"
+                  className="hidden sm:inline-flex pointer-events-none items-center px-1.5 py-0.5 rounded border border-neutral-300 bg-surface font-mono text-[11px] text-neutral-500 absolute right-3 top-1/2 -translate-y-1/2 leading-none"
+                >
+                  ⌘K
+                </kbd>
+              )}
               {aiQuestion && !aiBusy && (
                 <button
                   type="button"
@@ -1123,6 +1152,7 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
           <div className="relative flex-1 min-w-[220px]">
             <SearchIcon className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              ref={searchInputRef}
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -1130,6 +1160,14 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
               aria-label="Search repository guides"
               className="w-full min-h-[48px] pl-10 pr-11 rounded-md border border-neutral-300 bg-surface-subtle text-sm text-neutral-900 placeholder:text-neutral-500 focus:bg-surface focus:border-neutral-900 transition-colors"
             />
+            {!query && (
+              <kbd
+                aria-hidden="true"
+                className="hidden sm:inline-flex pointer-events-none items-center px-1.5 py-0.5 rounded border border-neutral-300 bg-surface font-mono text-[11px] text-neutral-500 absolute right-3 top-1/2 -translate-y-1/2 leading-none"
+              >
+                /
+              </kbd>
+            )}
             {query && (
               <button
                 type="button"
