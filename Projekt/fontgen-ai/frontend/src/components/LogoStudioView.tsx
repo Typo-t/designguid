@@ -25,19 +25,28 @@ import {
   getGridPoints,
   snapToGrid,
 } from '../lib/logoEngine';
+import { SavedLogo, saveLogoToLibrary } from '../lib/brandStore';
 import { Disclosure } from './Disclosure';
 import {
   AlertIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  BrandKitIcon,
   CheckIcon,
   CircleIcon,
   CopyIcon,
   DownloadIcon,
+  EyeIcon,
+  EyeOffIcon,
   GridIcon,
   ImageIcon,
+  IntersectIcon,
+  LayersIcon,
   PenLineIcon,
   PlusIcon,
   PointerIcon,
   RedoIcon,
+  SaveIcon,
   SquareIcon,
   SubtractIcon,
   SymmetryIcon,
@@ -49,6 +58,11 @@ import {
 export interface LogoStudioViewProps {
   brandName?: string;
   previewFontFamily?: string;
+  initialDoc?: LogoDoc;
+  docKey?: number; // increments when a logo is loaded from Library
+  onDocChange?: (doc: LogoDoc) => void;
+  onLogoSaved?: (saved: SavedLogo) => void;
+  onOpenBrandKit?: (doc: LogoDoc) => void;
 }
 
 type ToolId = 'select' | LogoShapeKind;
@@ -124,6 +138,18 @@ const KIND_LABELS: Record<LogoShapeKind, string> = {
   rect: 'Squircle',
   polygon: 'Polygon',
   line: 'Grid Path',
+};
+
+const NEXT_OP: Record<LogoOperation, LogoOperation> = {
+  add: 'cut',
+  cut: 'intersect',
+  intersect: 'add',
+};
+
+const OP_SHORT_LABEL: Record<LogoOperation, string> = {
+  add: 'Add',
+  cut: 'Cut',
+  intersect: 'Int',
 };
 
 function cloneDoc(doc: LogoDoc): LogoDoc {
@@ -208,10 +234,18 @@ function isLightHex(hex: string): boolean {
   return luminance > 0.72;
 }
 
-export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewProps) {
+export function LogoStudioView({
+  brandName,
+  previewFontFamily,
+  initialDoc,
+  docKey,
+  onDocChange,
+  onLogoSaved,
+  onOpenBrandKit,
+}: LogoStudioViewProps) {
   const [history, setHistory] = useState<HistoryState>(() => ({
     past: [],
-    present: cloneDoc(LOGO_TEMPLATES[0].doc),
+    present: cloneDoc(initialDoc ?? LOGO_TEMPLATES[0].doc),
     future: [],
   }));
   const doc = history.present;
@@ -229,18 +263,47 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
   const [drawDraft, setDrawDraft] = useState<DrawDraft | null>(null);
   const [draftLine, setDraftLine] = useState<[number, number][]>([]);
 
-  const [wordmarkText, setWordmarkText] = useState(() => brandName?.trim() || LOGO_TEMPLATES[0].doc.name);
+  const [wordmarkText, setWordmarkText] = useState(
+    () => brandName?.trim() || initialDoc?.name || LOGO_TEMPLATES[0].doc.name
+  );
   const [wordmarkEdited, setWordmarkEdited] = useState(false);
   const [useFontGenFont, setUseFontGenFont] = useState(Boolean(previewFontFamily));
 
   const [exportVariant, setExportVariant] = useState<ExportVariant>('brand');
   const [copiedSvg, setCopiedSvg] = useState(false);
   const [copiedFavicon, setCopiedFavicon] = useState(false);
+  const [savedToLib, setSavedToLib] = useState(false);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragRef = useRef<DragInteraction | null>(null);
   const sliderSnapshotRef = useRef<LogoDoc | null>(null);
+  const lastDocKeyRef = useRef<number | undefined>(docKey);
+  const onDocChangeRef = useRef(onDocChange);
+  onDocChangeRef.current = onDocChange;
+
+  useEffect(() => {
+    if (initialDoc && docKey !== undefined && docKey !== lastDocKeyRef.current) {
+      lastDocKeyRef.current = docKey;
+      setHistory({
+        past: [],
+        present: cloneDoc(initialDoc),
+        future: [],
+      });
+      setSelectedId(null);
+      setHoveredId(null);
+      setDraftLine([]);
+      setDrawDraft(null);
+      if (initialDoc.name.trim()) {
+        setWordmarkText(initialDoc.name.trim());
+        setWordmarkEdited(false);
+      }
+    }
+  }, [initialDoc, docKey]);
+
+  useEffect(() => {
+    onDocChangeRef.current?.(doc);
+  }, [doc]);
 
   useEffect(() => {
     if (!wordmarkEdited && brandName?.trim()) {
@@ -365,6 +428,46 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
       setSelectedId((prev) => (prev === id ? null : prev));
     },
     [commitDoc, doc]
+  );
+
+  const moveLayer = useCallback(
+    (index: number, delta: 1 | -1) => {
+      const targetIndex = index + delta;
+      if (targetIndex < 0 || targetIndex >= doc.shapes.length) return;
+      const nextShapes = [...doc.shapes];
+      const [moved] = nextShapes.splice(index, 1);
+      nextShapes.splice(targetIndex, 0, moved);
+      commitDoc({ ...doc, shapes: nextShapes });
+    },
+    [commitDoc, doc]
+  );
+
+  const toggleLayerVisibility = useCallback(
+    (id: string) => {
+      commitDoc({
+        ...doc,
+        shapes: doc.shapes.map((s) =>
+          s.id === id ? { ...s, visible: s.visible === false ? true : false } : s
+        ),
+      });
+    },
+    [commitDoc, doc]
+  );
+
+  const cycleLayerOp = useCallback(
+    (id: string) => {
+      const target = doc.shapes.find((s) => s.id === id);
+      if (!target) return;
+      const nextOp = NEXT_OP[target.op];
+      commitDoc({
+        ...doc,
+        shapes: doc.shapes.map((s) => (s.id === id ? { ...s, op: nextOp } : s)),
+      });
+      if (selectedId === id) {
+        setOpMode(nextOp);
+      }
+    },
+    [commitDoc, doc, selectedId]
   );
 
   const duplicateSelected = useCallback(() => {
@@ -942,12 +1045,36 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
     }
   };
 
-  // Order shapes for hit overlays so negative cutouts stay clickable above positive shapes
+  const handleSaveToLibrary = () => {
+    const namedDoc: LogoDoc = { ...doc, name: wordmarkText.trim() || doc.name };
+    const saved = saveLogoToLibrary(namedDoc);
+    onLogoSaved?.(saved);
+    setSavedToLib(true);
+    setTimeout(() => setSavedToLib(false), 2000);
+  };
+
+  const handleOpenBrandKit = () => {
+    const namedDoc: LogoDoc = { ...doc, name: wordmarkText.trim() || doc.name };
+    onOpenBrandKit?.(namedDoc);
+  };
+
+  // Order shapes for hit overlays so boolean modifiers stay clickable above positive shapes;
+  // skip hidden shapes unless currently selected (shown as faint dashed ghost).
   const interactiveShapes = useMemo(() => {
-    const adds = doc.shapes.filter((s) => s.op === 'add');
-    const cuts = doc.shapes.filter((s) => s.op === 'cut');
-    return [...adds, ...cuts];
-  }, [doc.shapes]);
+    const visibleOrSelected = doc.shapes.filter((s) => s.visible !== false || s.id === selectedId);
+    const adds = visibleOrSelected.filter((s) => s.op === 'add');
+    const modifiers = visibleOrSelected.filter((s) => s.op === 'cut' || s.op === 'intersect');
+    return [...adds, ...modifiers];
+  }, [doc.shapes, selectedId]);
+
+  // Top-to-bottom layers list (index = real index in doc.shapes, where higher = later/top)
+  const layersTopDown = useMemo(
+    () =>
+      doc.shapes
+        .map((shape, index) => ({ shape, index }))
+        .reverse(),
+    [doc.shapes]
+  );
 
   const selectedBounds = selectedShape ? getShapeBounds(selectedShape) : null;
   const brandIconFg = isLightHex(doc.fgColor) ? '#18181b' : '#ffffff';
@@ -1012,7 +1139,7 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
             })}
           </div>
           <span className="text-xs text-neutral-500">
-            {doc.shapes.length} {doc.shapes.length === 1 ? 'shape' : 'shapes'} · {compiled.polygonCount} contours
+            {doc.shapes.length} {doc.shapes.length === 1 ? 'layer' : 'layers'} · {compiled.polygonCount} contours
           </span>
         </div>
 
@@ -1042,7 +1169,7 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Add / Cut Mode */}
+            {/* Add / Cut / Intersect Mode */}
             <div
               className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1"
               role="group"
@@ -1073,6 +1200,19 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
               >
                 <SubtractIcon className="w-3.5 h-3.5" />
                 <span>Cut</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpMode('intersect')}
+                aria-pressed={opMode === 'intersect'}
+                className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[48px] rounded-md text-xs font-medium transition-colors ${
+                  opMode === 'intersect'
+                    ? 'bg-[#0f766e] text-white'
+                    : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                }`}
+              >
+                <IntersectIcon className="w-3.5 h-3.5" />
+                <span>Intersect</span>
               </button>
             </div>
 
@@ -1306,23 +1446,39 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
               />
             )}
 
-            {/* Interactive Shape Hit & Cutout Outlines */}
+            {/* Interactive Shape Hit & Cutout/Intersect Outlines */}
             <g>
               {interactiveShapes.map((shape) => {
                 const isSelected = shape.id === selectedId;
                 const isHovered = shape.id === hoveredId;
+                const isHidden = shape.visible === false;
                 const isCut = shape.op === 'cut';
-                const showOutline = isSelected || isHovered || (isCut && tool === 'select');
-                const strokeColor = isCut ? '#ba3c1a' : '#a13114';
-                const strokeOpacity = isSelected ? 0.95 : isHovered ? 0.75 : isCut ? 0.42 : 0;
+                const isIntersect = shape.op === 'intersect';
+                const isModifier = isCut || isIntersect;
+                const showOutline = isHidden
+                  ? isSelected
+                  : isSelected || isHovered || (isModifier && tool === 'select');
+                const strokeColor = isIntersect ? '#0f766e' : '#a13114';
+                const strokeOpacity = isHidden
+                  ? 0.35
+                  : isSelected
+                    ? 0.95
+                    : isHovered
+                      ? 0.75
+                      : isModifier
+                        ? 0.48
+                        : 0;
+                const strokeDash = isHidden ? '6 6' : isModifier ? '10 8' : undefined;
                 const rot = shape.rotation ?? 0;
                 const transform = rot ? `rotate(${rot} ${shape.x} ${shape.y})` : undefined;
-                const commonProps = {
-                  onPointerDown: (e: ReactPointerEvent<SVGElement>) => handleShapePointerDown(e, shape),
-                  onPointerEnter: () => setHoveredId(shape.id),
-                  onPointerLeave: () => setHoveredId((prev) => (prev === shape.id ? null : prev)),
-                  className: tool === 'select' ? 'cursor-move' : 'pointer-events-none',
-                };
+                const commonProps = isHidden
+                  ? { className: 'pointer-events-none' }
+                  : {
+                      onPointerDown: (e: ReactPointerEvent<SVGElement>) => handleShapePointerDown(e, shape),
+                      onPointerEnter: () => setHoveredId(shape.id),
+                      onPointerLeave: () => setHoveredId((prev) => (prev === shape.id ? null : prev)),
+                      className: tool === 'select' ? 'cursor-move' : 'pointer-events-none',
+                    };
 
                 if (shape.kind === 'circle') {
                   return (
@@ -1337,7 +1493,7 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                       stroke={showOutline ? strokeColor : 'none'}
                       strokeOpacity={strokeOpacity}
                       strokeWidth={isSelected ? 2.5 : 1.75}
-                      strokeDasharray={isCut ? '10 8' : undefined}
+                      strokeDasharray={strokeDash}
                       {...commonProps}
                     />
                   );
@@ -1359,7 +1515,7 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                       stroke={showOutline ? strokeColor : 'none'}
                       strokeOpacity={strokeOpacity}
                       strokeWidth={isSelected ? 2.5 : 1.75}
-                      strokeDasharray={isCut ? '10 8' : undefined}
+                      strokeDasharray={strokeDash}
                       {...commonProps}
                     />
                   );
@@ -1375,7 +1531,7 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                       stroke={showOutline ? strokeColor : 'none'}
                       strokeOpacity={strokeOpacity}
                       strokeWidth={isSelected ? 2.5 : 1.75}
-                      strokeDasharray={isCut ? '10 8' : undefined}
+                      strokeDasharray={strokeDash}
                       {...commonProps}
                     />
                   );
@@ -1385,15 +1541,17 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                   const ptsAttr = shape.points.map(([px, py]) => `${px},${py}`).join(' ');
                   return (
                     <g key={shape.id} transform={transform}>
-                      <polyline
-                        points={ptsAttr}
-                        fill="none"
-                        stroke="transparent"
-                        strokeWidth={Math.max(36, shape.strokeWidth ?? 56)}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        {...commonProps}
-                      />
+                      {!isHidden && (
+                        <polyline
+                          points={ptsAttr}
+                          fill="none"
+                          stroke="transparent"
+                          strokeWidth={Math.max(36, shape.strokeWidth ?? 56)}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          {...commonProps}
+                        />
+                      )}
                       {showOutline && (
                         <polyline
                           points={ptsAttr}
@@ -1401,7 +1559,7 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                           stroke={strokeColor}
                           strokeOpacity={strokeOpacity}
                           strokeWidth={isSelected ? 3 : 2}
-                          strokeDasharray={isCut ? '10 8' : undefined}
+                          strokeDasharray={strokeDash}
                           strokeLinecap="round"
                           strokeLinejoin="round"
                           className="pointer-events-none"
@@ -1416,7 +1574,7 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
             </g>
 
             {/* Selection Bounding Box & 4 Corner Resize Handles */}
-            {tool === 'select' && selectedShape && selectedBounds && (
+            {tool === 'select' && selectedShape && selectedShape.visible !== false && selectedBounds && (
               <g>
                 <rect
                   x={selectedBounds.minX}
@@ -1424,7 +1582,7 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                   width={selectedBounds.w}
                   height={selectedBounds.h}
                   fill="none"
-                  stroke="#a13114"
+                  stroke={selectedShape.op === 'intersect' ? '#0f766e' : '#a13114'}
                   strokeWidth={2}
                   strokeDasharray="8 6"
                   className="pointer-events-none"
@@ -1445,7 +1603,7 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                     height={20}
                     rx={3}
                     fill="#ffffff"
-                    stroke="#a13114"
+                    stroke={selectedShape.op === 'intersect' ? '#0f766e' : '#a13114'}
                     strokeWidth={3}
                     style={{ cursor: h.cursor }}
                     onPointerDown={(e) => handleResizePointerDown(e, selectedShape, h.id)}
@@ -1463,9 +1621,9 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                     cy={draftBox.cy}
                     rx={draftBox.w / 2}
                     ry={draftBox.h / 2}
-                    fill={opMode === 'cut' ? '#ba3c1a' : doc.fgColor}
+                    fill={opMode === 'intersect' ? '#0f766e' : opMode === 'cut' ? '#a13114' : doc.fgColor}
                     fillOpacity={0.18}
-                    stroke={opMode === 'cut' ? '#ba3c1a' : '#a13114'}
+                    stroke={opMode === 'intersect' ? '#0f766e' : '#a13114'}
                     strokeWidth={2.5}
                     strokeDasharray="10 6"
                   />
@@ -1477,9 +1635,9 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                     width={draftBox.w}
                     height={draftBox.h}
                     rx={Math.min(draftBox.w, draftBox.h) * 0.28}
-                    fill={opMode === 'cut' ? '#ba3c1a' : doc.fgColor}
+                    fill={opMode === 'intersect' ? '#0f766e' : opMode === 'cut' ? '#a13114' : doc.fgColor}
                     fillOpacity={0.18}
-                    stroke={opMode === 'cut' ? '#ba3c1a' : '#a13114'}
+                    stroke={opMode === 'intersect' ? '#0f766e' : '#a13114'}
                     strokeWidth={2.5}
                     strokeDasharray="10 6"
                   />
@@ -1487,9 +1645,9 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                 {draftBox.kind === 'polygon' && (
                   <polygon
                     points={polygonPointsAttr(draftBox.cx, draftBox.cy, draftBox.w, draftBox.h, 6)}
-                    fill={opMode === 'cut' ? '#ba3c1a' : doc.fgColor}
+                    fill={opMode === 'intersect' ? '#0f766e' : opMode === 'cut' ? '#a13114' : doc.fgColor}
                     fillOpacity={0.18}
-                    stroke={opMode === 'cut' ? '#ba3c1a' : '#a13114'}
+                    stroke={opMode === 'intersect' ? '#0f766e' : '#a13114'}
                     strokeWidth={2.5}
                     strokeDasharray="10 6"
                   />
@@ -1505,7 +1663,7 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                     .map(([px, py]) => `${px},${py}`)
                     .join(' ')}
                   fill="none"
-                  stroke={opMode === 'cut' ? '#ba3c1a' : '#a13114'}
+                  stroke={opMode === 'intersect' ? '#0f766e' : '#a13114'}
                   strokeWidth={6}
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -1582,24 +1740,41 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                   <button
                     type="button"
                     onClick={() => handleOpMode('add')}
-                    className={`t-press px-3 min-h-[40px] rounded-sm text-xs font-medium ${
+                    aria-pressed={selectedShape.op === 'add'}
+                    className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[40px] rounded-sm text-xs font-medium ${
                       selectedShape.op === 'add'
                         ? 'bg-neutral-900 text-neutral-50'
                         : 'text-neutral-600 hover:text-neutral-900'
                     }`}
                   >
-                    Add
+                    <PlusIcon className="w-3.5 h-3.5" />
+                    <span>Add</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleOpMode('cut')}
-                    className={`t-press px-3 min-h-[40px] rounded-sm text-xs font-medium ${
+                    aria-pressed={selectedShape.op === 'cut'}
+                    className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[40px] rounded-sm text-xs font-medium ${
                       selectedShape.op === 'cut'
                         ? 'bg-primary-600 text-white'
                         : 'text-neutral-600 hover:text-neutral-900'
                     }`}
                   >
-                    Cut
+                    <SubtractIcon className="w-3.5 h-3.5" />
+                    <span>Cut</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpMode('intersect')}
+                    aria-pressed={selectedShape.op === 'intersect'}
+                    className={`t-press inline-flex items-center gap-1 px-2.5 min-h-[40px] rounded-sm text-xs font-medium ${
+                      selectedShape.op === 'intersect'
+                        ? 'bg-[#0f766e] text-white'
+                        : 'text-neutral-600 hover:text-neutral-900'
+                    }`}
+                  >
+                    <IntersectIcon className="w-3.5 h-3.5" />
+                    <span>Intersect</span>
                   </button>
                 </div>
               </div>
@@ -1721,8 +1896,129 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
           </div>
         )}
 
-        {/* 6. Progressive Disclosure Panels */}
+        {/* 6. First-Class Bottom-to-Top Layers Panel & Progressive Disclosures */}
         <div className="space-y-2.5">
+          <Disclosure
+            defaultOpen={true}
+            title={
+              <span className="inline-flex items-center gap-2">
+                <LayersIcon className="w-4 h-4 text-neutral-700 shrink-0" />
+                <span>Layers (top → bottom)</span>
+                <span className="px-2 py-0.5 rounded-pill bg-neutral-200/80 text-neutral-700 text-[11px] font-medium">
+                  {doc.shapes.length} {doc.shapes.length === 1 ? 'layer' : 'layers'}
+                </span>
+              </span>
+            }
+            hint="Cut & Intersect only affect layers below."
+          >
+            <div className="pt-1">
+              {layersTopDown.length === 0 ? (
+                <p className="text-xs text-neutral-500 py-2">
+                  No shapes yet. Pick a tool above to draw on the grid.
+                </p>
+              ) : (
+                <ul className="space-y-1.5" aria-label="Logo layers from top to bottom">
+                  {layersTopDown.map(({ shape, index }) => {
+                    const active = shape.id === selectedId;
+                    const isHidden = shape.visible === false;
+                    const isTop = index === doc.shapes.length - 1;
+                    const isBottom = index === 0;
+                    const opBadgeClass =
+                      shape.op === 'cut'
+                        ? 'bg-primary-100 text-primary-800 border-primary-200'
+                        : shape.op === 'intersect'
+                          ? 'bg-[#0f766e]/15 text-[#0f766e] border-[#0f766e]/30'
+                          : 'bg-neutral-200/80 text-neutral-800 border-neutral-300/70';
+
+                    return (
+                      <li
+                        key={shape.id}
+                        className={`flex items-center gap-1.5 px-2 py-1 min-h-[48px] rounded-md border transition-colors ${
+                          active
+                            ? 'border-neutral-900 bg-neutral-100'
+                            : 'border-neutral-200 bg-surface hover:bg-neutral-50'
+                        } ${isHidden ? 'opacity-55' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTool('select');
+                            setSelectedId(shape.id);
+                            setOpMode(shape.op);
+                          }}
+                          className="flex-1 min-w-0 text-left px-1.5 min-h-[44px] text-xs font-medium text-neutral-800 truncate"
+                        >
+                          <span className="text-neutral-400 mr-1.5">{index + 1}.</span>
+                          <span className={isHidden ? 'line-through text-neutral-500' : ''}>
+                            {shape.name?.trim() || KIND_LABELS[shape.kind]}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => cycleLayerOp(shape.id)}
+                          title="Cycle boolean mode (Add → Cut → Intersect)"
+                          aria-label={`Boolean mode ${OP_SHORT_LABEL[shape.op]}, click to cycle`}
+                          className={`t-press px-2.5 min-h-[40px] min-w-[46px] rounded-sm border text-xs font-medium transition-colors ${opBadgeClass}`}
+                        >
+                          {OP_SHORT_LABEL[shape.op]}
+                        </button>
+
+                        <div className="inline-flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => moveLayer(index, 1)}
+                            disabled={isTop}
+                            title="Bring forward (affect more layers below)"
+                            aria-label={`Move ${KIND_LABELS[shape.kind]} up`}
+                            className="t-press inline-flex items-center justify-center min-w-[40px] min-h-[44px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
+                          >
+                            <ArrowUpIcon className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveLayer(index, -1)}
+                            disabled={isBottom}
+                            title="Send backward"
+                            aria-label={`Move ${KIND_LABELS[shape.kind]} down`}
+                            className="t-press inline-flex items-center justify-center min-w-[40px] min-h-[44px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
+                          >
+                            <ArrowDownIcon className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleLayerVisibility(shape.id)}
+                          title={isHidden ? 'Show layer' : 'Hide layer'}
+                          aria-label={isHidden ? `Show ${KIND_LABELS[shape.kind]}` : `Hide ${KIND_LABELS[shape.kind]}`}
+                          aria-pressed={isHidden}
+                          className={`t-press inline-flex items-center justify-center min-w-[40px] min-h-[44px] rounded-sm transition-colors ${
+                            isHidden
+                              ? 'text-neutral-400 hover:text-neutral-800 hover:bg-neutral-200/70'
+                              : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+                          }`}
+                        >
+                          {isHidden ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => deleteShape(shape.id)}
+                          title="Delete layer"
+                          aria-label={`Delete ${KIND_LABELS[shape.kind]}`}
+                          className="t-press inline-flex items-center justify-center min-w-[40px] min-h-[44px] rounded-sm text-neutral-500 hover:text-red-700 hover:bg-red-50"
+                        >
+                          <TrashIcon className="w-4 h-4" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </Disclosure>
+
           <Disclosure
             title="Background Trace Image"
             hint={traceImage ? `${traceImage.name} · ${Math.round(traceImage.opacity * 100)}% opacity` : 'Drop an image on the canvas or press Ctrl+V (100% local)'}
@@ -1815,8 +2111,8 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
           </Disclosure>
 
           <Disclosure
-            title="Grid, Colors & Layers"
-            hint={`${doc.gridSteps}×${doc.gridSteps} grid · ${doc.fgColor} · ${doc.shapes.length} layers`}
+            title="Grid & Brand Colors"
+            hint={`${doc.gridSteps}×${doc.gridSteps} grid · ${doc.fgColor}`}
           >
             <div className="space-y-4 pt-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
@@ -1882,68 +2178,6 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                     <span>Custom</span>
                   </label>
                 </div>
-              </div>
-
-              {/* Layers list */}
-              <div className="space-y-1.5">
-                <span className="block text-xs font-medium text-neutral-700">Layers ({doc.shapes.length})</span>
-                {doc.shapes.length === 0 ? (
-                  <p className="text-xs text-neutral-500">No shapes yet. Pick a tool above to draw on the grid.</p>
-                ) : (
-                  <ul className="space-y-1.5">
-                    {doc.shapes.map((shape, idx) => {
-                      const active = shape.id === selectedId;
-                      return (
-                        <li
-                          key={shape.id}
-                          className={`flex items-center justify-between gap-2 px-2.5 py-1 rounded-md border transition-colors ${
-                            active
-                              ? 'border-neutral-900 bg-neutral-100'
-                              : 'border-neutral-200 bg-surface hover:bg-neutral-50'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTool('select');
-                              setSelectedId(shape.id);
-                              setOpMode(shape.op);
-                            }}
-                            className="flex-1 text-left min-h-[44px] text-xs font-medium text-neutral-800 truncate"
-                          >
-                            {idx + 1}. {KIND_LABELS[shape.kind]}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              commitDoc({
-                                ...doc,
-                                shapes: doc.shapes.map((s) =>
-                                  s.id === shape.id ? { ...s, op: s.op === 'add' ? 'cut' : 'add' } : s
-                                ),
-                              })
-                            }
-                            className={`t-press px-2.5 min-h-[40px] rounded-sm text-xs font-medium ${
-                              shape.op === 'cut'
-                                ? 'bg-primary-100 text-primary-800'
-                                : 'bg-neutral-200/80 text-neutral-800'
-                            }`}
-                          >
-                            {shape.op === 'cut' ? 'Cut' : 'Add'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteShape(shape.id)}
-                            aria-label={`Delete ${KIND_LABELS[shape.kind]}`}
-                            className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-sm text-neutral-500 hover:text-red-700 hover:bg-red-50"
-                          >
-                            <TrashIcon className="w-4 h-4" />
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
               </div>
             </div>
           </Disclosure>
@@ -2181,6 +2415,36 @@ export function LogoStudioView({ brandName, previewFontFamily }: LogoStudioViewP
                   <span>Favicon &lt;link&gt;</span>
                 </>
               )}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-neutral-200">
+            <button
+              type="button"
+              disabled={!compiled.pathD}
+              onClick={handleSaveToLibrary}
+              className="t-press min-h-[48px] px-3 rounded-md border border-neutral-300 bg-surface hover:bg-neutral-50 text-xs font-medium text-neutral-900 inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none"
+            >
+              {savedToLib ? (
+                <>
+                  <CheckIcon className="w-4 h-4 text-emerald-700 t-success-check shrink-0" />
+                  <span>Saved!</span>
+                </>
+              ) : (
+                <>
+                  <SaveIcon className="w-4 h-4 shrink-0" />
+                  <span>Save to Library</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={!compiled.pathD || !onOpenBrandKit}
+              onClick={handleOpenBrandKit}
+              className="t-press min-h-[48px] px-3 rounded-md bg-neutral-900 hover:bg-neutral-800 text-neutral-50 text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none"
+            >
+              <BrandKitIcon className="w-4 h-4 shrink-0" />
+              <span>Open in Brand Kit</span>
             </button>
           </div>
         </section>

@@ -12,8 +12,20 @@ import { SaveDialog } from './components/SaveDialog';
 import { LibraryView } from './components/LibraryView';
 import { KnowledgeMapView } from './components/KnowledgeMapView';
 import { LogoStudioView } from './components/LogoStudioView';
+import { BrandKitView } from './components/BrandKitView';
+import { CameraControl } from './components/CameraControl';
 import { PasswordGate } from './components/PasswordGate';
-import { AlertIcon, LibraryIcon, LockIcon, LogoStudioIcon, MindmapIcon, TypeStudioIcon } from './components/Icons';
+import {
+  AlertIcon,
+  BrandKitIcon,
+  CameraIcon,
+  CameraOffIcon,
+  LibraryIcon,
+  LockIcon,
+  LogoStudioIcon,
+  MindmapIcon,
+  TypeStudioIcon,
+} from './components/Icons';
 import { ApiProvider, API_PROVIDERS, GlyphInfo, QAStatus, downloadFont } from './services/api';
 import { DEFAULT_MODELS } from './lib/llm';
 import { DEFAULT_PARAMS, FontParams, Preset } from './lib/engine/params';
@@ -22,18 +34,21 @@ import { chatTurn } from './lib/chat';
 import { STYLE_LABEL, StyleKey } from './lib/engine/variants';
 import { buildFamilyZip, fileSlug, styleFileName } from './lib/family';
 import { LibraryEntry } from './lib/library';
+import { LOGO_TEMPLATES, LogoDoc } from './lib/logoEngine';
+import { SavedBrandKit } from './lib/brandStore';
 
 const KEY_STORE = 'fontgen_api_key';
 const TYPE_STORE = 'fontgen_api_type';
 const MODEL_STORE = 'fontgen_api_model';
 
-type View = 'knowledge' | 'studio' | 'logo' | 'library';
+type View = 'knowledge' | 'studio' | 'logo' | 'brand' | 'library';
 
 function getViewFromHash(): View {
   if (typeof window === 'undefined') return 'knowledge';
   const hash = window.location.hash.replace(/^#/, '').toLowerCase();
   if (hash === 'studio') return 'studio';
   if (hash === 'logo') return 'logo';
+  if (hash === 'brand') return 'brand';
   if (hash === 'library') return 'library';
   return 'knowledge';
 }
@@ -75,6 +90,15 @@ export function App() {
 function WorkspaceApp({ onLock }: { onLock: () => void }) {
   const [view, setView] = useState<View>(getViewFromHash);
   const [saving, setSaving] = useState(false);
+
+  const [logoDoc, setLogoDoc] = useState<LogoDoc>(
+    () => JSON.parse(JSON.stringify(LOGO_TEMPLATES[0].doc)) as LogoDoc
+  );
+  const [logoDocKey, setLogoDocKey] = useState(0);
+  const [activeBrandKit, setActiveBrandKit] = useState<SavedBrandKit | null>(null);
+  const [brandKitKey, setBrandKitKey] = useState(0);
+  const [libraryRefreshTick, setLibraryRefreshTick] = useState(0);
+  const [cameraActive, setCameraActive] = useState(false);
 
   const switchView = (next: View) => {
     setView(next);
@@ -324,7 +348,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
           </button>
 
           <nav
-            className="order-3 w-full grid grid-cols-4 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1 lg:order-2 lg:w-auto lg:inline-flex lg:items-center"
+            className="order-3 w-full grid grid-cols-5 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1 lg:order-2 lg:w-auto lg:inline-flex lg:items-center"
             aria-label="Primary"
           >
             <button
@@ -334,8 +358,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
               className={navTabClass('knowledge')}
             >
               <MindmapIcon className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap sm:hidden">Knowledge</span>
-              <span className="whitespace-nowrap hidden sm:inline">Knowledge Map</span>
+              <span className="whitespace-nowrap">Knowledge</span>
             </button>
             <button
               type="button"
@@ -344,8 +367,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
               className={navTabClass('studio')}
             >
               <TypeStudioIcon className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap sm:hidden">FontGen</span>
-              <span className="whitespace-nowrap hidden sm:inline">FontGen Studio</span>
+              <span className="whitespace-nowrap">Fonts</span>
             </button>
             <button
               type="button"
@@ -354,8 +376,16 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
               className={navTabClass('logo')}
             >
               <LogoStudioIcon className="w-4 h-4 shrink-0" />
-              <span className="whitespace-nowrap sm:hidden">Logo</span>
-              <span className="whitespace-nowrap hidden sm:inline">Logo Studio</span>
+              <span className="whitespace-nowrap">Logo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchView('brand')}
+              aria-current={view === 'brand' ? 'page' : undefined}
+              className={navTabClass('brand')}
+            >
+              <BrandKitIcon className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">Brand Kit</span>
             </button>
             <button
               type="button"
@@ -369,6 +399,20 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
           </nav>
 
           <div className="order-2 lg:order-3 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCameraActive((prev) => !prev)}
+              aria-pressed={cameraActive}
+              aria-label={cameraActive ? 'Stop camera gesture control' : 'Start camera gesture control'}
+              title="Toggle 100% local camera gesture control"
+              className={`t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md border transition-colors ${
+                cameraActive
+                  ? 'bg-primary-600 hover:bg-primary-700 border-primary-600 text-white shadow-elevation-1'
+                  : 'border-neutral-200 bg-surface hover:bg-neutral-100 hover:border-neutral-300 text-neutral-600 hover:text-neutral-900'
+              }`}
+            >
+              {cameraActive ? <CameraOffIcon className="w-4 h-4" /> : <CameraIcon className="w-4 h-4" />}
+            </button>
             <button
               type="button"
               onClick={apiKey ? forgetKey : () => setKeyDialog(true)}
@@ -415,13 +459,66 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
           <LogoStudioView
             brandName={familyName}
             previewFontFamily={rendered ? 'FontGenPreview' : undefined}
+            initialDoc={logoDoc}
+            docKey={logoDocKey}
+            onDocChange={setLogoDoc}
+            onLogoSaved={() => setLibraryRefreshTick((n) => n + 1)}
+            onOpenBrandKit={(d) => {
+              setLogoDoc(d);
+              setActiveBrandKit(null);
+              setBrandKitKey((k) => k + 1);
+              switchView('brand');
+            }}
+          />
+        </main>
+      )}
+
+      {view === 'brand' && (
+        <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6">
+          <BrandKitView
+            activeLogoDoc={logoDoc}
+            activeFontName={familyName}
+            activeFontParams={params}
+            initialKit={activeBrandKit}
+            kitKey={brandKitKey}
+            onKitSaved={() => setLibraryRefreshTick((n) => n + 1)}
+            onOpenLogoStudio={(doc) => {
+              setLogoDoc(doc);
+              setLogoDocKey((k) => k + 1);
+              switchView('logo');
+            }}
+            onOpenFontStudio={(name, p) => {
+              setFamilyName(name);
+              setParams(p);
+              setStyle('regular');
+              switchView('studio');
+            }}
           />
         </main>
       )}
 
       {view === 'library' && (
         <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6">
-          <LibraryView onOpen={openFromLibrary} />
+          <LibraryView
+            onOpen={openFromLibrary}
+            onOpenLogo={(saved) => {
+              setLogoDoc(saved.doc);
+              setLogoDocKey((k) => k + 1);
+              switchView('logo');
+            }}
+            onUseLogoInBrandKit={(saved) => {
+              setLogoDoc(saved.doc);
+              setActiveBrandKit(null);
+              setBrandKitKey((k) => k + 1);
+              switchView('brand');
+            }}
+            onOpenBrandKit={(kit) => {
+              setActiveBrandKit(kit);
+              setBrandKitKey((k) => k + 1);
+              switchView('brand');
+            }}
+            refreshTick={libraryRefreshTick}
+          />
         </main>
       )}
 
@@ -504,6 +601,8 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
           <span>No data leaves your device unless you publish a typeface to the library.</span>
         </div>
       </footer>
+
+      <CameraControl active={cameraActive} onClose={() => setCameraActive(false)} />
     </div>
   );
 }

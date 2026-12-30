@@ -6,7 +6,7 @@ export const CENTER = 500;
 export type LogoGridType = 'square' | 'iso' | 'golden';
 export type SymmetryMode = 'none' | 'vertical' | 'horizontal' | 'quad';
 export type LogoShapeKind = 'circle' | 'rect' | 'polygon' | 'line';
-export type LogoOperation = 'add' | 'cut';
+export type LogoOperation = 'add' | 'cut' | 'intersect';
 
 export interface LogoShape {
   id: string;
@@ -21,6 +21,8 @@ export interface LogoShape {
   rotation?: number;
   strokeWidth?: number;
   points?: [number, number][];
+  visible?: boolean;
+  name?: string;
 }
 
 export interface LogoTraceImage {
@@ -588,62 +590,85 @@ function buildHealthChecks(
 }
 
 export function compileLogo(doc: LogoDoc): CompiledLogo {
-  const expanded = expandSymmetry(doc.shapes, doc.symmetry);
-  const addPaths: CPath[] = [];
-  const cutPaths: CPath[] = [];
+  const visibleExpanded: LogoShape[] = [];
+  let accum: CPath[] = [];
 
-  for (const shape of expanded) {
-    const polys = shapeToClipperPaths(shape);
+  for (const shape of doc.shapes) {
+    if (shape.visible === false) continue;
+
+    const layerShapes = expandSymmetry([shape], doc.symmetry);
+    visibleExpanded.push(...layerShapes);
+
+    const layerPaths: CPath[] = [];
+    for (const ls of layerShapes) {
+      layerPaths.push(...shapeToClipperPaths(ls));
+    }
+    if (layerPaths.length === 0) continue;
+
     if (shape.op === 'add') {
-      addPaths.push(...polys);
-    } else {
-      cutPaths.push(...polys);
+      const clipper = new ClipperLib.Clipper();
+      if (accum.length === 0) {
+        clipper.AddPaths(layerPaths, ClipperLib.PolyType.ptSubject, true);
+      } else {
+        clipper.AddPaths(accum, ClipperLib.PolyType.ptSubject, true);
+        clipper.AddPaths(layerPaths, ClipperLib.PolyType.ptClip, true);
+      }
+      const next = new ClipperLib.Paths();
+      clipper.Execute(
+        ClipperLib.ClipType.ctUnion,
+        next,
+        ClipperLib.PolyFillType.pftNonZero,
+        ClipperLib.PolyFillType.pftNonZero
+      );
+      accum = next as CPath[];
+    } else if (shape.op === 'cut') {
+      if (accum.length > 0) {
+        const clipper = new ClipperLib.Clipper();
+        clipper.AddPaths(accum, ClipperLib.PolyType.ptSubject, true);
+        clipper.AddPaths(layerPaths, ClipperLib.PolyType.ptClip, true);
+        const next = new ClipperLib.Paths();
+        clipper.Execute(
+          ClipperLib.ClipType.ctDifference,
+          next,
+          ClipperLib.PolyFillType.pftNonZero,
+          ClipperLib.PolyFillType.pftNonZero
+        );
+        accum = next as CPath[];
+      }
+    } else if (shape.op === 'intersect') {
+      if (accum.length > 0) {
+        const clipper = new ClipperLib.Clipper();
+        clipper.AddPaths(accum, ClipperLib.PolyType.ptSubject, true);
+        clipper.AddPaths(layerPaths, ClipperLib.PolyType.ptClip, true);
+        const next = new ClipperLib.Paths();
+        clipper.Execute(
+          ClipperLib.ClipType.ctIntersection,
+          next,
+          ClipperLib.PolyFillType.pftNonZero,
+          ClipperLib.PolyFillType.pftNonZero
+        );
+        accum = next as CPath[];
+      }
     }
   }
 
-  if (addPaths.length === 0) {
+  if (accum.length === 0) {
     return {
       pathD: '',
       polygonCount: 0,
       bounds: null,
-      checks: buildHealthChecks(expanded, 0, null, ''),
+      checks: buildHealthChecks(visibleExpanded, 0, null, ''),
     };
   }
 
-  // Step 1: Union all positive ('add') shapes
-  const unionClipper = new ClipperLib.Clipper();
-  unionClipper.AddPaths(addPaths, ClipperLib.PolyType.ptSubject, true);
-  let result = new ClipperLib.Paths();
-  unionClipper.Execute(
-    ClipperLib.ClipType.ctUnion,
-    result,
-    ClipperLib.PolyFillType.pftNonZero,
-    ClipperLib.PolyFillType.pftNonZero
-  );
-
-  // Step 2: Subtract all negative ('cut') shapes
-  if (cutPaths.length > 0 && result.length > 0) {
-    const diffClipper = new ClipperLib.Clipper();
-    diffClipper.AddPaths(result, ClipperLib.PolyType.ptSubject, true);
-    diffClipper.AddPaths(cutPaths, ClipperLib.PolyType.ptClip, true);
-    const diffResult = new ClipperLib.Paths();
-    diffClipper.Execute(
-      ClipperLib.ClipType.ctDifference,
-      diffResult,
-      ClipperLib.PolyFillType.pftNonZero,
-      ClipperLib.PolyFillType.pftNonZero
-    );
-    result = diffResult;
-  }
-
-  const cleaned: CPath[] = (ClipperLib.Clipper.CleanPolygons(result, 0.2 * SCALE) as CPath[]).filter(
+  const cleaned: CPath[] = (ClipperLib.Clipper.CleanPolygons(accum, 0.2 * SCALE) as CPath[]).filter(
     p => p.length >= 3
   );
 
   const pathD = pathsToSvgD(cleaned);
   const polygonCount = cleaned.length;
   const bounds = computeBounds(cleaned);
-  const checks = buildHealthChecks(expanded, polygonCount, bounds, pathD);
+  const checks = buildHealthChecks(visibleExpanded, polygonCount, bounds, pathD);
 
   return { pathD, polygonCount, bounds, checks };
 }

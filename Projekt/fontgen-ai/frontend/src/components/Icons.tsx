@@ -471,3 +471,95 @@ export function GridIcon({ className = 'w-4 h-4' }: IconProps) {
     </svg>
   );
 }
+
+export function BrandKitIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <rect x="6.5" y="7.5" width="4.5" height="4.5" rx="1" />
+      <path d="M14 8.5h3.5" />
+      <path d="M14 11.5h2.5" />
+      <path d="M6.5 16h11" />
+    </svg>
+  );
+}
+
+export function IntersectIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <rect x="4" y="4" width="11" height="11" rx="2" />
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" fillOpacity="0.2" />
+    </svg>
+  );
+}
+
+export function ArrowUpIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 19V5" />
+      <path d="M5 12l7-7 7 7" />
+    </svg>
+  );
+}
+
+export function ArrowDownIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 5v14" />
+      <path d="M19 12l-7 7-7-7" />
+    </svg>
+  );
+}
+
+export function SaveIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" />
+      <path d="M17 21v-8H7v8" />
+      <path d="M7 3v5h8" />
+    </svg>
+  );
+}
+
+export function CameraIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M14.5 4h-5L7.5 7H4a2 2 0 00-2 2v9a2 2 0 002 2h16a2 2 0 002-2V9a2 2 0 00-2-2h-3.5l-2-3z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </svg>
+  );
+}
+
+export function CameraOffIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M3 3l18 18" />
+      <path d="M10.5 4h4l2 3H20a2 2 0 012 2v8.5" />
+      <path d="M19.5 20H4a2 2 0 01-2-2V9a2 2 0 012-2h2" />
+      <path d="M14.95 14.95A3.5 3.5 0 019.05 9.05" />
+    </svg>
+  );
+}
+
+export function PaletteIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 21a9 9 0 110-18c4.97 0 9 3.58 9 8 0 2.21-1.79 4-4 4h-1.5a1.5 1.5 0 00-1.5 1.5c0 .39.15.74.4 1.01.25.27.4.62.4 1.01A2.48 2.48 0 0112 21z" />
+      <circle cx="8" cy="10.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="11.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15.5" cy="9" r="1" fill="currentColor" stroke="none" />
+      <circle cx="8.5" cy="14.5" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function LayersIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z" />
+      <path d="M3 12l9 4.5 9-4.5" />
+      <path d="M3 16.5L12 21l9-4.5" />
+    </svg>
+  );
+}
