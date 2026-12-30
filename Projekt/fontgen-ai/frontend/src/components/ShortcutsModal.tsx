@@ -44,6 +44,8 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: [['Shift']], label: '1:1 lock' },
       { keys: [['Alt']], label: 'Free drag (no snap)' },
       { keys: [['Delete']], label: 'Remove selected layer' },
+      { keys: [['Ctrl/Cmd', 'C'], ['Ctrl/Cmd', 'V']], label: 'Copy / Paste layer' },
+      { keys: [['Ctrl/Cmd', 'D']], label: 'Duplicate layer' },
       { keys: [['Ctrl/Cmd', 'V']], label: 'Paste trace image' },
     ],
   },

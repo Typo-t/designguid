@@ -494,6 +494,9 @@ export function LogoStudioView({
     [commitDoc, doc, selectedId]
   );
 
+  const copiedShapeRef = useRef<LogoShape | null>(null);
+  const pasteCountRef = useRef(0);
+
   const duplicateSelected = useCallback(() => {
     if (!selectedShape) return;
     const step = VIEWBOX_SIZE / Math.max(2, doc.gridSteps);
@@ -515,6 +518,42 @@ export function LogoStudioView({
     commitDoc({ ...doc, shapes: [...doc.shapes, copy] });
     setSelectedId(copy.id);
   }, [commitDoc, doc, selectedShape]);
+
+  const copySelected = useCallback(() => {
+    if (!selectedShape) return;
+    copiedShapeRef.current = {
+      ...selectedShape,
+      ...(selectedShape.points
+        ? { points: selectedShape.points.map(([px, py]): [number, number] => [px, py]) }
+        : {}),
+    };
+    pasteCountRef.current = 0;
+  }, [selectedShape]);
+
+  const pasteCopiedShape = useCallback(() => {
+    const src = copiedShapeRef.current;
+    if (!src) return false;
+    pasteCountRef.current += 1;
+    const step = VIEWBOX_SIZE / Math.max(2, doc.gridSteps);
+    const offset = round1(Math.min(step, 48) * pasteCountRef.current);
+    const copy: LogoShape = {
+      ...src,
+      id: makeShapeId(src.kind),
+      x: clamp(round1(src.x + offset), 40, VIEWBOX_SIZE - 40),
+      y: clamp(round1(src.y + offset), 40, VIEWBOX_SIZE - 40),
+      ...(src.points
+        ? {
+            points: src.points.map(([px, py]): [number, number] => [
+              clamp(round1(px + offset), 0, VIEWBOX_SIZE),
+              clamp(round1(py + offset), 0, VIEWBOX_SIZE),
+            ]),
+          }
+        : {}),
+    };
+    commitDoc({ ...doc, shapes: [...doc.shapes, copy] });
+    setSelectedId(copy.id);
+    return true;
+  }, [commitDoc, doc]);
 
   // Tool & Operation switching
   const selectTool = useCallback((next: ToolId) => {
@@ -579,6 +618,19 @@ export function LogoStudioView({
         redo();
         return;
       }
+      if (mod && key === 'c' && selectedShape) {
+        const selText = window.getSelection?.()?.toString();
+        if (!selText) {
+          e.preventDefault();
+          copySelected();
+          return;
+        }
+      }
+      if (mod && key === 'd' && selectedShape) {
+        e.preventDefault();
+        duplicateSelected();
+        return;
+      }
       if (!mod && !e.altKey) {
         if (key === 'v') {
           e.preventDefault();
@@ -618,18 +670,30 @@ export function LogoStudioView({
     };
 
     const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
       const items = e.clipboardData?.items;
-      if (!items) return;
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.type.startsWith('image/')) {
-          const file = item.getAsFile();
-          if (file) {
-            e.preventDefault();
-            loadTraceFile(file);
-            return;
+      if (items) {
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) {
+              e.preventDefault();
+              loadTraceFile(file);
+              return;
+            }
           }
         }
+      }
+      if (!isEditing && copiedShapeRef.current) {
+        e.preventDefault();
+        pasteCopiedShape();
       }
     };
 
@@ -639,7 +703,7 @@ export function LogoStudioView({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('paste', onPaste);
     };
-  }, [compiled.pathD, deleteShape, draftLine, drawDraft, finishDraftLine, handleSaveToLibrary, loadTraceFile, redo, selectTool, selectedId, tool, undo]);
+  }, [compiled.pathD, copySelected, deleteShape, draftLine, drawDraft, duplicateSelected, finishDraftLine, handleSaveToLibrary, loadTraceFile, pasteCopiedShape, redo, selectTool, selectedId, selectedShape, tool, undo]);
 
   // Pointer coordinate mapping
   const clientToSvg = useCallback((clientX: number, clientY: number): [number, number] => {
