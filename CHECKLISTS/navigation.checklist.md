@@ -77,6 +77,20 @@ Auf jeder beliebigen Unterseite ohne Vorkenntnis sofort beantwortbar:
 
 ---
 
+## Dropdowns, Menüs & Popovers (Mobile)
+
+Regel: `GUIDES/03_EXECUTION/components.md` §9. Prüfen bei 320 / 360 / 390 / 768 px, Trigger links, mittig und rechts:
+
+- [ ] Overlay ragt **nirgends** über den Viewport hinaus (Abstand ≥ `--overlay-gutter` zum Rand), kein horizontaler Scroll
+- [ ] Breite per `max-inline-size: min(…, 100vw − 2×--overlay-gutter)`, **keine feste Breite**, kein `left: 0; width: …px`
+- [ ] Zu hohe Listen scrollen **im Menü** (`max-block-size` in `svh`, `overflow-y: auto`)
+- [ ] ≤ 768px: Bottom-Sheet oder native `<select>`, kein kleines Popover unter dem Trigger
+- [ ] Kein Vorfahre mit `overflow: hidden` / `transform` / `filter` schneidet das Menü ab (`popover` / Top Layer)
+- [ ] Zeilen ≥ 48px, Außen-Tipp und Esc schließen, Fokus zurück zum Trigger
+- [ ] Safe-Areas beachtet, 200 % Zoom und Querformat geprüft
+
+---
+
 ## CLAUDE.md / COMPONENTS.md
 
 - [ ] Neue Section ins CLAUDE.md / COMPONENTS.md dokumentiert?

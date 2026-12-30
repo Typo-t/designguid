@@ -73,7 +73,7 @@
 | Logo, geometry & reduction | `GUIDES/03_EXECUTION/logo.md` |
 | Typography, scales & self-hosting | `GUIDES/03_EXECUTION/typography.md` |
 | Colors & Design Tokens | `GUIDES/03_EXECUTION/colors.md` |
-| Components, asset budgets & licensing | `GUIDES/03_EXECUTION/components.md` |
+| Components, dropdowns/overlays (mobile), asset budgets & licensing | `GUIDES/03_EXECUTION/components.md` |
 | Layouting, grids & information flow | `GUIDES/03_EXECUTION/layouting.md` |
 | AI Image prompt engineering | `GUIDES/03_EXECUTION/ai_prompts.md` |
 | Tone of voice, address & antagonists | `GUIDES/03_EXECUTION/tone_of_voice.md` |

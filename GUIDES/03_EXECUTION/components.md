@@ -133,3 +133,103 @@ Nested rounded elements (e.g., an image, button, input, or nested card inside a 
   border-radius: max(0px, calc(var(--card-radius) - var(--card-pad) - var(--card-border)));
 }
 ```
+
+---
+
+## 9. Dropdowns, Menus & Popovers: Stay Inside the Frame (Mobile)
+
+**Rule:** No overlay (dropdown, menu, select list, popover, tooltip, date picker) may extend beyond the visible viewport or cause horizontal scroll, at any width from **320px** up. It keeps at least `--overlay-gutter` from every screen edge, and if it is taller than the space available it scrolls **inside itself**. Tokens: `--overlay-gutter`, `--menu-max-inline`, `--sheet-max-block` in `GUIDES/KERN/design-tokens-mini.md`.
+
+### Which pattern per situation
+| Situation | Pattern |
+|---|---|
+| Simple choice (up to ~7 plain options) | Native `<select>`: the OS places and sizes it, best accessibility |
+| Menu, actions or rich options at **≤ 768px** (`--bp-mobile`) | **Bottom sheet** (full width, pinned to the bottom), not a small popover under the trigger |
+| Menu at **> 768px** | Anchored popover with collision handling (flip/shift), see below |
+| Tooltip | Never the only way to read content on touch; short, wrapping, inside the viewport |
+
+### Size: never a fixed width
+```css
+.menu {
+  inline-size: max-content;
+  min-inline-size: 0;                       /* flex/grid children may shrink */
+  max-inline-size: min(var(--menu-max-inline), calc(100vw - 2 * var(--overlay-gutter)));
+  max-block-size: min(var(--sheet-max-block), calc(100svh - 2 * var(--overlay-gutter)));
+  overflow-y: auto;                         /* long lists scroll inside the menu */
+  overscroll-behavior: contain;             /* no scroll chaining to the page */
+  overflow-wrap: anywhere;                  /* long labels wrap instead of widening */
+}
+```
+
+### Place: from the trigger, toward the free side
+- Align to the trigger edge **nearest the screen edge**: trigger in the right half → grow leftwards (`inset-inline-end: 0`), in the left half → grow rightwards (`inset-inline-start: 0`).
+- Never `left: 0; width: 300px`, never a centered `translateX(-50%)` menu next to an edge.
+- Preferred: **Popover API** (`popover` attribute, renders in the top layer, so no clipping and no z-index fights, light dismiss and Esc included) plus **CSS anchor positioning** with fallbacks:
+```css
+.trigger { anchor-name: --menu-trigger; }
+.menu[popover] {
+  position: fixed;
+  position-anchor: --menu-trigger;
+  position-area: block-end span-inline-end;          /* below the trigger */
+  position-try-fallbacks: flip-inline, flip-block;   /* flip when it would leave the viewport */
+  margin-block: var(--space-200);
+}
+```
+- Each menu needs its **own** `anchor-name` (two triggers sharing one name anchor to the last one in the DOM). Name it per menu, e.g. via an inline custom property.
+- Browser support is recent: check the current Baseline status before relying on anchor positioning, and **always keep a fallback**: wrap it in `@supports (position-anchor: --a)` and use the bottom sheet (below) or a small JS clamp (measure `getBoundingClientRect()`, shift into `[gutter, innerWidth - gutter - width]`, flip upward when the bottom would overflow) everywhere else.
+
+### Bottom sheet (≤ 768px)
+```css
+@media (max-width: 768px) { /* --bp-mobile */
+  .menu[popover] {
+    position-area: none;
+    position-try-fallbacks: none;
+    inset: auto 0 0 0;                       /* full width, pinned to the bottom */
+    margin: 0;                               /* drop the anchored menu's offset */
+    inline-size: auto;                       /* reset max-content: the insets set the width */
+    max-inline-size: none;
+    padding-block-end: max(var(--space-300), env(safe-area-inset-bottom));
+    border-start-start-radius: var(--radius-lg);
+    border-start-end-radius: var(--radius-lg);
+  }
+}
+```
+
+### Do not clip it
+- No `overflow: hidden`, `transform`, `filter` or `contain: paint` on ancestors of an absolutely positioned menu: they clip it or become its containing block. Use `popover` (top layer) or render it at the end of `<body>`.
+- Edge-to-edge layouts: `viewport-fit=cover` plus `padding-inline: max(var(--overlay-gutter), env(safe-area-inset-left))` and the right equivalent.
+
+### Keyboard, viewport and zoom
+- `svh`/`dvh`, never `100vh`. When the on-screen keyboard opens (filter field in a menu) iOS may not shrink the layout viewport: keep `max-block-size` within `visualViewport.height` and scroll the active item into view (`scrollIntoView({ block: 'nearest' })`).
+- WCAG 1.4.10 Reflow: at 320 CSS px (or 400% zoom) there is **no two-dimensional scrolling**; menus wrap, they do not widen.
+
+### Behaviour
+- Items are at least **48px** tall (touch targets), full-width rows; outside tap and Esc close; focus moves into the menu and returns to the trigger; `aria-expanded` and `aria-controls` on the trigger.
+- `.t-dropdown` (`motion_interaction.md`): set `--dropdown-origin` to the real anchor corner (it flips with the placement), keep the `prefers-reduced-motion` guard.
+
+### Anti-patterns
+| Do not | Why | Instead |
+|---|---|---|
+| `position: absolute; left: 0; width: 300px` | breaks out on narrow screens | `max-inline-size: min(var(--menu-max-inline), calc(100vw - 2 * var(--overlay-gutter)))` |
+| Menu inside a card with `overflow: hidden` | clipped | `popover` / top layer or portal |
+| Same popover on phone and desktop | too small, off-screen, hard to tap | bottom sheet ≤ 768px |
+| Hover-only open | no hover on touch | click/tap + keyboard |
+| `max-height` in `px` | wrong on short or landscape screens | `svh` plus `overflow-y: auto` |
+| Custom `<select>` without keyboard and ARIA | inaccessible | native `<select>` or a full listbox pattern |
+
+### Test (automatable, at 320 / 360 / 390 / 768)
+```js
+for (const w of [320, 360, 390, 768]) {
+  await page.setViewportSize({ width: w, height: 700 });
+  for (const trigger of await page.locator('[aria-haspopup], [popovertarget]').all()) {
+    await trigger.click();
+    const box = await page.locator('[popover]:popover-open, [role="menu"]:visible').first().boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(w);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+  }
+}
+```
+Also check triggers at the far left and far right of the screen, in landscape, and at 200% browser zoom. Checklist: `CHECKLISTS/navigation.checklist.md`.
+

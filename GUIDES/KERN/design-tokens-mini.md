@@ -129,6 +129,14 @@
 --shake-dur:          400ms;
 ```
 
+## Overlays (Dropdown, Menü, Popover)
+
+```css
+--overlay-gutter:  var(--gutter-inline);  /* Mindestabstand zum Viewport-Rand   */
+--menu-max-inline: 22rem;                 /* max. Breite eines verankerten Menüs */
+--sheet-max-block: 85svh;                 /* max. Höhe Menü / Bottom-Sheet       */
+```
+
 ## Kern-Regeln (nicht verhandelbar)
 
 - Kein Magic Number – immer Token verwenden
@@ -143,6 +151,7 @@
 - Inline SVG für Icons – nie CDN
 - Fonts lokal hosten – nie Google Fonts CDN
 - `100svh` statt `100vh` (iOS Safari)
+- Overlays (Dropdown/Menü/Popover) bleiben im Viewport: max. Breite `100vw − 2×--overlay-gutter`, ≤ 768px Bottom-Sheet oder native `<select>`, nie feste Breite oder `left: 0` (→ `components.md` §9)
 
 ---
 

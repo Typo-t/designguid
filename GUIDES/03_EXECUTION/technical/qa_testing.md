@@ -22,7 +22,7 @@ This guide defines the Quality Assurance (QA) workflow and testing criteria befo
 
 ## 3. Compatibility & Responsiveness
 * **Cross-Browser:** Validate page layouts in Google Chrome, Safari, and Firefox.
-* **Cross-Device:** Test layouts on desktop viewports down to 320px mobile screens. Verify there is no horizontal scroll overflow.
+* **Cross-Device:** Test layouts on desktop viewports down to 320px mobile screens. Verify there is no horizontal scroll overflow, **including with every dropdown, menu and popover open** (they must stay inside the viewport, see `components.md` §9).
 
 ---
 

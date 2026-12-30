@@ -137,6 +137,7 @@ Every layout and navigation decision must minimize cognitive load. Follow Steve 
 
 ### Navigation & The Trunk Test
 * **Persistent global navigation:** Keep primary navigation consistent across pages, provide unambiguous **"You are here"** indicators (active nav states), and add **breadcrumbs** for deeper hierarchies.
+* **Dropdowns and menus stay inside the frame on mobile:** bottom sheet or native `<select>` at ≤ 768px, max width `100vw − 2×--overlay-gutter`, never a fixed width (`components.md` §9).
 * **The Trunk Test:** Imagine being dropped onto any arbitrary subpage with no prior context. Within seconds, the layout must answer six questions:
   1. **What site is this?** (Site ID — logo/brand mark top-left)
   2. **What page am I on?** (Page Name — prominent heading matching the link clicked)

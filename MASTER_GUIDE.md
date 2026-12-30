@@ -739,6 +739,106 @@ Nested rounded elements (e.g., an image, button, input, or nested card inside a 
 }
 ```
 
+---
+
+## 9. Dropdowns, Menus & Popovers: Stay Inside the Frame (Mobile)
+
+**Rule:** No overlay (dropdown, menu, select list, popover, tooltip, date picker) may extend beyond the visible viewport or cause horizontal scroll, at any width from **320px** up. It keeps at least `--overlay-gutter` from every screen edge, and if it is taller than the space available it scrolls **inside itself**. Tokens: `--overlay-gutter`, `--menu-max-inline`, `--sheet-max-block` in `GUIDES/KERN/design-tokens-mini.md`.
+
+### Which pattern per situation
+| Situation | Pattern |
+|---|---|
+| Simple choice (up to ~7 plain options) | Native `<select>`: the OS places and sizes it, best accessibility |
+| Menu, actions or rich options at **≤ 768px** (`--bp-mobile`) | **Bottom sheet** (full width, pinned to the bottom), not a small popover under the trigger |
+| Menu at **> 768px** | Anchored popover with collision handling (flip/shift), see below |
+| Tooltip | Never the only way to read content on touch; short, wrapping, inside the viewport |
+
+### Size: never a fixed width
+```css
+.menu {
+  inline-size: max-content;
+  min-inline-size: 0;                       /* flex/grid children may shrink */
+  max-inline-size: min(var(--menu-max-inline), calc(100vw - 2 * var(--overlay-gutter)));
+  max-block-size: min(var(--sheet-max-block), calc(100svh - 2 * var(--overlay-gutter)));
+  overflow-y: auto;                         /* long lists scroll inside the menu */
+  overscroll-behavior: contain;             /* no scroll chaining to the page */
+  overflow-wrap: anywhere;                  /* long labels wrap instead of widening */
+}
+```
+
+### Place: from the trigger, toward the free side
+- Align to the trigger edge **nearest the screen edge**: trigger in the right half → grow leftwards (`inset-inline-end: 0`), in the left half → grow rightwards (`inset-inline-start: 0`).
+- Never `left: 0; width: 300px`, never a centered `translateX(-50%)` menu next to an edge.
+- Preferred: **Popover API** (`popover` attribute, renders in the top layer, so no clipping and no z-index fights, light dismiss and Esc included) plus **CSS anchor positioning** with fallbacks:
+```css
+.trigger { anchor-name: --menu-trigger; }
+.menu[popover] {
+  position: fixed;
+  position-anchor: --menu-trigger;
+  position-area: block-end span-inline-end;          /* below the trigger */
+  position-try-fallbacks: flip-inline, flip-block;   /* flip when it would leave the viewport */
+  margin-block: var(--space-200);
+}
+```
+- Each menu needs its **own** `anchor-name` (two triggers sharing one name anchor to the last one in the DOM). Name it per menu, e.g. via an inline custom property.
+- Browser support is recent: check the current Baseline status before relying on anchor positioning, and **always keep a fallback**: wrap it in `@supports (position-anchor: --a)` and use the bottom sheet (below) or a small JS clamp (measure `getBoundingClientRect()`, shift into `[gutter, innerWidth - gutter - width]`, flip upward when the bottom would overflow) everywhere else.
+
+### Bottom sheet (≤ 768px)
+```css
+@media (max-width: 768px) { /* --bp-mobile */
+  .menu[popover] {
+    position-area: none;
+    position-try-fallbacks: none;
+    inset: auto 0 0 0;                       /* full width, pinned to the bottom */
+    margin: 0;                               /* drop the anchored menu's offset */
+    inline-size: auto;                       /* reset max-content: the insets set the width */
+    max-inline-size: none;
+    padding-block-end: max(var(--space-300), env(safe-area-inset-bottom));
+    border-start-start-radius: var(--radius-lg);
+    border-start-end-radius: var(--radius-lg);
+  }
+}
+```
+
+### Do not clip it
+- No `overflow: hidden`, `transform`, `filter` or `contain: paint` on ancestors of an absolutely positioned menu: they clip it or become its containing block. Use `popover` (top layer) or render it at the end of `<body>`.
+- Edge-to-edge layouts: `viewport-fit=cover` plus `padding-inline: max(var(--overlay-gutter), env(safe-area-inset-left))` and the right equivalent.
+
+### Keyboard, viewport and zoom
+- `svh`/`dvh`, never `100vh`. When the on-screen keyboard opens (filter field in a menu) iOS may not shrink the layout viewport: keep `max-block-size` within `visualViewport.height` and scroll the active item into view (`scrollIntoView({ block: 'nearest' })`).
+- WCAG 1.4.10 Reflow: at 320 CSS px (or 400% zoom) there is **no two-dimensional scrolling**; menus wrap, they do not widen.
+
+### Behaviour
+- Items are at least **48px** tall (touch targets), full-width rows; outside tap and Esc close; focus moves into the menu and returns to the trigger; `aria-expanded` and `aria-controls` on the trigger.
+- `.t-dropdown` (`motion_interaction.md`): set `--dropdown-origin` to the real anchor corner (it flips with the placement), keep the `prefers-reduced-motion` guard.
+
+### Anti-patterns
+| Do not | Why | Instead |
+|---|---|---|
+| `position: absolute; left: 0; width: 300px` | breaks out on narrow screens | `max-inline-size: min(var(--menu-max-inline), calc(100vw - 2 * var(--overlay-gutter)))` |
+| Menu inside a card with `overflow: hidden` | clipped | `popover` / top layer or portal |
+| Same popover on phone and desktop | too small, off-screen, hard to tap | bottom sheet ≤ 768px |
+| Hover-only open | no hover on touch | click/tap + keyboard |
+| `max-height` in `px` | wrong on short or landscape screens | `svh` plus `overflow-y: auto` |
+| Custom `<select>` without keyboard and ARIA | inaccessible | native `<select>` or a full listbox pattern |
+
+### Test (automatable, at 320 / 360 / 390 / 768)
+```js
+for (const w of [320, 360, 390, 768]) {
+  await page.setViewportSize({ width: w, height: 700 });
+  for (const trigger of await page.locator('[aria-haspopup], [popovertarget]').all()) {
+    await trigger.click();
+    const box = await page.locator('[popover]:popover-open, [role="menu"]:visible').first().boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(w);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+  }
+}
+```
+Also check triggers at the far left and far right of the screen, in landscape, and at 200% browser zoom. Checklist: `CHECKLISTS/navigation.checklist.md`.
+
+
 
 ================================================================================
 FILE: GUIDES/03_EXECUTION/layouting.md
@@ -883,6 +983,7 @@ Every layout and navigation decision must minimize cognitive load. Follow Steve 
 
 ### Navigation & The Trunk Test
 * **Persistent global navigation:** Keep primary navigation consistent across pages, provide unambiguous **"You are here"** indicators (active nav states), and add **breadcrumbs** for deeper hierarchies.
+* **Dropdowns and menus stay inside the frame on mobile:** bottom sheet or native `<select>` at ≤ 768px, max width `100vw − 2×--overlay-gutter`, never a fixed width (`components.md` §9).
 * **The Trunk Test:** Imagine being dropped onto any arbitrary subpage with no prior context. Within seconds, the layout must answer six questions:
   1. **What site is this?** (Site ID — logo/brand mark top-left)
   2. **What page am I on?** (Page Name — prominent heading matching the link clicked)
@@ -1835,7 +1936,7 @@ This guide defines the Quality Assurance (QA) workflow and testing criteria befo
 
 ## 3. Compatibility & Responsiveness
 * **Cross-Browser:** Validate page layouts in Google Chrome, Safari, and Firefox.
-* **Cross-Device:** Test layouts on desktop viewports down to 320px mobile screens. Verify there is no horizontal scroll overflow.
+* **Cross-Device:** Test layouts on desktop viewports down to 320px mobile screens. Verify there is no horizontal scroll overflow, **including with every dropdown, menu and popover open** (they must stay inside the viewport, see `components.md` §9).
 
 ---
 
@@ -4121,161 +4222,6 @@ Bilder:         WebP, <200KB Desktop
 
 
 ================================================================================
-FILE: GUIDES/KERN/design-tokens-mini.md
-================================================================================
-
-# Design Tokens – Kurzreferenz
-
-> Nur Token-Werte. Keine Erklärungen. Für Details → GUIDES/03_EXECUTION/
-
----
-
-## Spacing (8pt Grid)
-
-```css
---space-100:  4px;
---space-200:  8px;
---space-300: 16px;
---space-400: 24px;
---space-500: 32px;
---space-600: 48px;
---space-700: 64px;
---space-800: 96px;
-```
-
-### Section-Spacing (fluid – vertikaler Rhythmus zwischen Sektionen)
-
-```css
---space-section-sm: clamp(2.5rem,  6vw,  4rem);   /* 40 → 64px  – enge Sektionen  */
---space-section:    clamp(4rem,    9vw,  7.5rem); /* 64 → 120px – Standard        */
---space-section-lg: clamp(6rem,   12vw, 11rem);   /* 96 → 176px – Hero/großzügig  */
-```
-
-### Content-Rahmen (Whitespace an den Seiten)
-
-```css
---content-max:   72rem;                     /* ~1152px Inhaltsbreite        */
---measure:       65ch;                      /* Textspalte: 45–75 Zeichen    */
---gutter-inline: clamp(1rem, 4vw, 2.5rem);  /* Seiten-Padding mobil→desktop */
-```
-
-> Rhythmus-Regel: Abstand **zwischen** Sektionen ≈ **2×** der größte Abstand **innerhalb** (Gestalt-Nähe). Innen `--space-500/600`, außen `--space-section`.
-
-## Farbskala (300 = Base)
-
-```css
---color-primary-100: hsl(H, S%, 95%);
---color-primary-200: hsl(H, S%, 85%);
---color-primary-300: hsl(H, S%, 60%);  /* BASE – Brand Primary */
---color-primary-400: hsl(H, S%, 45%);
---color-primary-500: hsl(H, S%, 30%);
---color-primary-600: hsl(H, S%, 20%);
---color-primary-700: hsl(H, S%, 10%);
-
---color-neutral-100: hsl(0, 0%, 97%);
---color-neutral-200: hsl(0, 0%, 90%);
---color-neutral-300: hsl(0, 0%, 70%);
---color-neutral-400: hsl(0, 0%, 50%);
---color-neutral-500: hsl(0, 0%, 30%);
---color-neutral-600: hsl(0, 0%, 15%);
---color-neutral-700: hsl(0, 0%,  5%);
-```
-
-## Radien
-
-```css
---radius-squircle:    28%;   /* quintic superellipse approx */
---radius-squircle-sm: 20%;
---radius-pill:       999px;
---radius-sm:           4px;
---radius-md:           8px;
---radius-lg:          16px;
-/* Konzentrisch (verschachtelte Container): R_inner = max(0px, R_outer - Padding - Border) */
-```
-
-## Typografie
-
-```css
---font-base: 'Inter', system-ui, sans-serif;
---text-xs:   0.75rem;   /*  12px */
---text-sm:   0.875rem;  /*  14px */
---text-md:   1rem;      /*  16px */
---text-lg:   1.25rem;   /*  20px */
---text-xl:   1.5rem;    /*  24px */
---text-2xl:  2rem;      /*  32px */
---text-3xl:  2.5rem;    /*  40px */
---text-4xl:  3.5rem;    /*  56px */
-
---leading-tight:  1.2;
---leading-body:   1.6;
---weight-regular: 400;
---weight-medium:  500;
---weight-bold:    700;
-```
-
-## Breakpoints
-
-```css
---bp-mobile:  768px;
---bp-tablet:  1024px;
---bp-desktop: 1280px;
-```
-
-## Bento-Ratios
-
-```css
-.bento-square   { aspect-ratio: 1 / 1; }
-.bento-wide     { aspect-ratio: 16 / 9; }
-.bento-portrait { aspect-ratio: 4 / 5; }
-.bento-card     { aspect-ratio: 3 / 2; }
-```
-
-## Motion (transitions.dev Free Tier)
-
-```css
-/* Easing */
---ease-smooth-out:    cubic-bezier(0.22, 1, 0.36, 1);
---ease-spring:        cubic-bezier(0.34, 1.56, 0.64, 1);
-
-/* Dauer-Skala (asymmetrisch: Open > Close) */
---dur-fast:           150ms;  /* Close/Exit, Micro-Feedback */
---dur-base:           250ms;  /* Open, Modals, Panels       */
---dur-slow:           400ms;  /* Digit Flips, Error Shakes  */
-
-/* Komponenten-Tokens */
---resize-dur:         300ms;
---dropdown-open-dur:  200ms;
---dropdown-close-dur: 150ms;
---modal-open-dur:     250ms;
---modal-close-dur:    150ms;
---modal-scale:        0.96;
---digit-dur:          500ms;
---digit-stagger:      40ms;
---digit-blur:         4px;
---shake-dur:          400ms;
-```
-
-## Kern-Regeln (nicht verhandelbar)
-
-- Kein Magic Number – immer Token verwenden
-- Konzentrische Radien (Concentricity): `R_inner = max(0px, R_outer - Padding - Border)`
-- Motion: nur `:root`-Tokens + `t-*`-Klassen, immer `@media (prefers-reduced-motion: reduce)`
-- Spacing: `gap` für Rhythmus, Margins nur als Ausnahme (einseitig, `margin-block-start`)
-- Section-Abstand ≈ 2× größter Innen-Abstand (Gestalt-Gruppierung ohne Trennlinien)
-- Textspalte max `65ch`; Sektionen fluid via `--space-section`
-- Mobile-First: Single Column → 3-Column Grid
-- Kontrast min 4.5:1 (WCAG AA)
-- Touch-Targets min 48×48px
-- Inline SVG für Icons – nie CDN
-- Fonts lokal hosten – nie Google Fonts CDN
-- `100svh` statt `100vh` (iOS Safari)
-
----
-
-*Für Muster, Komponenten, Motion, Go-Live-Checkliste → GUIDES/03_EXECUTION/
-
-
-================================================================================
 FILE: GUIDES/KERN/RULES.md
 ================================================================================
 
@@ -4663,4 +4609,168 @@ Format: `type: kurze Beschreibung (Imperativ, Deutsch)`
 ---
 
 *Code Style Guide – Stand Mai 2026*
+
+
+================================================================================
+FILE: GUIDES/KERN/design-tokens-mini.md
+================================================================================
+
+# Design Tokens – Kurzreferenz
+
+> Nur Token-Werte. Keine Erklärungen. Für Details → GUIDES/03_EXECUTION/
+
+---
+
+## Spacing (8pt Grid)
+
+```css
+--space-100:  4px;
+--space-200:  8px;
+--space-300: 16px;
+--space-400: 24px;
+--space-500: 32px;
+--space-600: 48px;
+--space-700: 64px;
+--space-800: 96px;
+```
+
+### Section-Spacing (fluid – vertikaler Rhythmus zwischen Sektionen)
+
+```css
+--space-section-sm: clamp(2.5rem,  6vw,  4rem);   /* 40 → 64px  – enge Sektionen  */
+--space-section:    clamp(4rem,    9vw,  7.5rem); /* 64 → 120px – Standard        */
+--space-section-lg: clamp(6rem,   12vw, 11rem);   /* 96 → 176px – Hero/großzügig  */
+```
+
+### Content-Rahmen (Whitespace an den Seiten)
+
+```css
+--content-max:   72rem;                     /* ~1152px Inhaltsbreite        */
+--measure:       65ch;                      /* Textspalte: 45–75 Zeichen    */
+--gutter-inline: clamp(1rem, 4vw, 2.5rem);  /* Seiten-Padding mobil→desktop */
+```
+
+> Rhythmus-Regel: Abstand **zwischen** Sektionen ≈ **2×** der größte Abstand **innerhalb** (Gestalt-Nähe). Innen `--space-500/600`, außen `--space-section`.
+
+## Farbskala (300 = Base)
+
+```css
+--color-primary-100: hsl(H, S%, 95%);
+--color-primary-200: hsl(H, S%, 85%);
+--color-primary-300: hsl(H, S%, 60%);  /* BASE – Brand Primary */
+--color-primary-400: hsl(H, S%, 45%);
+--color-primary-500: hsl(H, S%, 30%);
+--color-primary-600: hsl(H, S%, 20%);
+--color-primary-700: hsl(H, S%, 10%);
+
+--color-neutral-100: hsl(0, 0%, 97%);
+--color-neutral-200: hsl(0, 0%, 90%);
+--color-neutral-300: hsl(0, 0%, 70%);
+--color-neutral-400: hsl(0, 0%, 50%);
+--color-neutral-500: hsl(0, 0%, 30%);
+--color-neutral-600: hsl(0, 0%, 15%);
+--color-neutral-700: hsl(0, 0%,  5%);
+```
+
+## Radien
+
+```css
+--radius-squircle:    28%;   /* quintic superellipse approx */
+--radius-squircle-sm: 20%;
+--radius-pill:       999px;
+--radius-sm:           4px;
+--radius-md:           8px;
+--radius-lg:          16px;
+/* Konzentrisch (verschachtelte Container): R_inner = max(0px, R_outer - Padding - Border) */
+```
+
+## Typografie
+
+```css
+--font-base: 'Inter', system-ui, sans-serif;
+--text-xs:   0.75rem;   /*  12px */
+--text-sm:   0.875rem;  /*  14px */
+--text-md:   1rem;      /*  16px */
+--text-lg:   1.25rem;   /*  20px */
+--text-xl:   1.5rem;    /*  24px */
+--text-2xl:  2rem;      /*  32px */
+--text-3xl:  2.5rem;    /*  40px */
+--text-4xl:  3.5rem;    /*  56px */
+
+--leading-tight:  1.2;
+--leading-body:   1.6;
+--weight-regular: 400;
+--weight-medium:  500;
+--weight-bold:    700;
+```
+
+## Breakpoints
+
+```css
+--bp-mobile:  768px;
+--bp-tablet:  1024px;
+--bp-desktop: 1280px;
+```
+
+## Bento-Ratios
+
+```css
+.bento-square   { aspect-ratio: 1 / 1; }
+.bento-wide     { aspect-ratio: 16 / 9; }
+.bento-portrait { aspect-ratio: 4 / 5; }
+.bento-card     { aspect-ratio: 3 / 2; }
+```
+
+## Motion (transitions.dev Free Tier)
+
+```css
+/* Easing */
+--ease-smooth-out:    cubic-bezier(0.22, 1, 0.36, 1);
+--ease-spring:        cubic-bezier(0.34, 1.56, 0.64, 1);
+
+/* Dauer-Skala (asymmetrisch: Open > Close) */
+--dur-fast:           150ms;  /* Close/Exit, Micro-Feedback */
+--dur-base:           250ms;  /* Open, Modals, Panels       */
+--dur-slow:           400ms;  /* Digit Flips, Error Shakes  */
+
+/* Komponenten-Tokens */
+--resize-dur:         300ms;
+--dropdown-open-dur:  200ms;
+--dropdown-close-dur: 150ms;
+--modal-open-dur:     250ms;
+--modal-close-dur:    150ms;
+--modal-scale:        0.96;
+--digit-dur:          500ms;
+--digit-stagger:      40ms;
+--digit-blur:         4px;
+--shake-dur:          400ms;
+```
+
+## Overlays (Dropdown, Menü, Popover)
+
+```css
+--overlay-gutter:  var(--gutter-inline);  /* Mindestabstand zum Viewport-Rand   */
+--menu-max-inline: 22rem;                 /* max. Breite eines verankerten Menüs */
+--sheet-max-block: 85svh;                 /* max. Höhe Menü / Bottom-Sheet       */
+```
+
+## Kern-Regeln (nicht verhandelbar)
+
+- Kein Magic Number – immer Token verwenden
+- Konzentrische Radien (Concentricity): `R_inner = max(0px, R_outer - Padding - Border)`
+- Motion: nur `:root`-Tokens + `t-*`-Klassen, immer `@media (prefers-reduced-motion: reduce)`
+- Spacing: `gap` für Rhythmus, Margins nur als Ausnahme (einseitig, `margin-block-start`)
+- Section-Abstand ≈ 2× größter Innen-Abstand (Gestalt-Gruppierung ohne Trennlinien)
+- Textspalte max `65ch`; Sektionen fluid via `--space-section`
+- Mobile-First: Single Column → 3-Column Grid
+- Kontrast min 4.5:1 (WCAG AA)
+- Touch-Targets min 48×48px
+- Inline SVG für Icons – nie CDN
+- Fonts lokal hosten – nie Google Fonts CDN
+- `100svh` statt `100vh` (iOS Safari)
+- Overlays (Dropdown/Menü/Popover) bleiben im Viewport: max. Breite `100vw − 2×--overlay-gutter`, ≤ 768px Bottom-Sheet oder native `<select>`, nie feste Breite oder `left: 0` (→ `components.md` §9)
+
+---
+
+*Für Muster, Komponenten, Motion, Go-Live-Checkliste → GUIDES/03_EXECUTION/
 
