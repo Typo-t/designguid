@@ -489,7 +489,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
   const aiError = chatMutation.error instanceof Error ? `${chatMutation.error.message}. Check your key, model name and spending limit.` : null;
 
   const navTabClass = (v: View) =>
-    `t-press flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-0.5 sm:px-4 min-h-[48px] rounded-md text-[11px] sm:text-sm font-medium transition-colors min-w-0 ${
+    `t-press inline-flex items-center justify-center gap-2 px-4 min-h-[48px] rounded-md text-sm font-medium transition-colors min-w-0 ${
       view === v
         ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
         : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
@@ -511,11 +511,11 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
 
       <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-sm border-b border-neutral-200">
-        <div className="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[56px] py-1 lg:py-2 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => switchView('knowledge')}
-            className="t-press order-1 flex items-center gap-3 min-h-[48px] rounded-md text-left pr-2 hover:opacity-90"
+            className="t-press flex items-center gap-3 min-h-[48px] rounded-md text-left pr-2 hover:opacity-90 shrink-0"
             title="Return to Knowledge Map"
           >
             <span
@@ -531,13 +531,13 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
               </svg>
             </span>
             <span className="leading-none block">
-              <span className="block text-lg font-bold text-neutral-900 tracking-tight">Design Hub</span>
+              <span className="block text-base sm:text-lg font-bold text-neutral-900 tracking-tight">Design Hub</span>
               <span className="text-xs text-neutral-500 mt-0.5 hidden sm:block">Knowledge &amp; FontGen Studio</span>
             </span>
           </button>
 
           <nav
-            className="order-3 w-full grid grid-cols-5 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1 lg:order-2 lg:w-auto lg:inline-flex lg:items-center"
+            className="hidden lg:inline-flex lg:items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1"
             aria-label="Primary"
           >
             <button
@@ -597,14 +597,14 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
             </button>
           </nav>
 
-          <div className="order-2 lg:order-3 flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 shrink-0">
             {cameraActive && (
               <button
                 type="button"
                 onClick={() => setCameraActive(false)}
                 aria-label="Stop camera gesture control"
                 title="Stop camera gesture control"
-                className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-pill bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-elevation-1 transition-colors shrink-0"
+                className="t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-pill bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-elevation-1 transition-colors shrink-0"
               >
                 <CameraOffIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>Stop Cam</span>
@@ -619,7 +619,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                 aria-haspopup="menu"
                 aria-label="Workspace tools menu"
                 title="Workspace tools, AI connection & shortcuts"
-                className={`t-press relative inline-flex items-center justify-center gap-2 px-3 min-w-[44px] min-h-[44px] rounded-md border text-xs font-medium transition-colors ${
+                className={`t-press relative inline-flex items-center justify-center gap-2 px-3 min-w-[48px] min-h-[48px] rounded-md border text-xs font-medium transition-colors ${
                   toolsMenuOpen
                     ? 'bg-neutral-900 border-neutral-900 text-neutral-50 shadow-elevation-1'
                     : 'border-neutral-200 bg-surface hover:bg-neutral-100 hover:border-neutral-300 text-neutral-700 hover:text-neutral-900'
@@ -654,7 +654,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                 <div
                   role="menu"
                   aria-label="Workspace tools"
-                  className="t-dropdown absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] bg-surface border border-neutral-200 rounded-lg shadow-elevation-3 p-2 z-40 space-y-1"
+                  className="t-dropdown absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] max-h-[calc(100svh-5rem)] overflow-y-auto overscroll-contain bg-surface border border-neutral-200 rounded-lg shadow-elevation-3 p-2 z-40 space-y-1"
                 >
                   {apiKey ? (
                     <div className="px-2.5 py-2 rounded-md bg-surface-subtle border border-neutral-200/80 space-y-2">
@@ -676,7 +676,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                           forgetKey();
                           setToolsMenuOpen(false);
                         }}
-                        className="t-press w-full min-h-[36px] px-2.5 rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 text-xs font-medium text-neutral-700 hover:text-neutral-900 transition-colors"
+                        className="t-press w-full min-h-[48px] px-2.5 rounded-md border border-neutral-200 bg-surface hover:bg-neutral-100 text-xs font-medium text-neutral-700 hover:text-neutral-900 transition-colors"
                       >
                         Disconnect AI key
                       </button>
@@ -689,7 +689,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                         setKeyDialog(true);
                         setToolsMenuOpen(false);
                       }}
-                      className="t-press w-full flex items-center gap-2.5 px-2.5 min-h-[44px] rounded-md text-left hover:bg-neutral-100 transition-colors"
+                      className="t-press w-full flex items-center gap-2.5 px-2.5 min-h-[48px] rounded-md text-left hover:bg-neutral-100 transition-colors"
                     >
                       <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
                       <span className="min-w-0 flex-1">
@@ -708,7 +708,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                       setCameraActive((prev) => !prev);
                       setToolsMenuOpen(false);
                     }}
-                    className="t-press w-full flex items-center justify-between gap-2 px-2.5 min-h-[44px] rounded-md text-left hover:bg-neutral-100 transition-colors"
+                    className="t-press w-full flex items-center justify-between gap-2 px-2.5 min-h-[48px] rounded-md text-left hover:bg-neutral-100 transition-colors"
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       {cameraActive ? (
@@ -739,7 +739,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                       setShortcutsOpen(true);
                       setToolsMenuOpen(false);
                     }}
-                    className="t-press w-full flex items-center justify-between gap-2 px-2.5 min-h-[44px] rounded-md text-left hover:bg-neutral-100 transition-colors"
+                    className="t-press w-full flex items-center justify-between gap-2 px-2.5 min-h-[48px] rounded-md text-left hover:bg-neutral-100 transition-colors"
                   >
                     <span className="text-xs font-medium text-neutral-900">Keyboard Shortcuts</span>
                     <kbd className="px-1.5 py-0.5 rounded border border-neutral-200 bg-surface-subtle text-[11px] font-mono font-semibold text-neutral-600">
@@ -756,7 +756,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                       setToolsMenuOpen(false);
                       onLock();
                     }}
-                    className="t-press w-full flex items-center gap-2.5 px-2.5 min-h-[44px] rounded-md text-left text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
+                    className="t-press w-full flex items-center gap-2.5 px-2.5 min-h-[48px] rounded-md text-left text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
                   >
                     <LockIcon className="w-4 h-4 shrink-0" />
                     <span className="text-xs font-medium">Lock Workspace</span>
@@ -769,7 +769,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       </header>
 
       {view === 'knowledge' && (
-        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5">
+        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 pb-24 lg:pb-8">
           <KnowledgeMapView
             onOpenStudio={() => switchView('studio')}
             ai={apiKey ? { apiKey, provider: apiType, model: model || DEFAULT_MODELS[apiType] } : null}
@@ -779,7 +779,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       )}
 
       {view === 'logo' && (
-        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5">
+        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 pb-24 lg:pb-8">
           <LogoStudioView
             brandName={familyName}
             previewFontFamily={rendered ? 'FontGenPreview' : undefined}
@@ -827,7 +827,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       )}
 
       {view === 'brand' && (
-        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
+        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-24 lg:pb-8">
           <BrandKitView
             activeLogoDoc={logoDoc}
             activeFontName={familyName}
@@ -856,7 +856,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       )}
 
       {view === 'library' && (
-        <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 lg:pb-8">
           <LibraryView
             onOpen={openFromLibrary}
             onOpenLogo={(saved) => {
@@ -923,7 +923,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       )}
 
       {view === 'studio' && (
-        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-28 lg:pb-8 grid grid-cols-1 lg:grid-cols-[1.55fr_1fr] gap-6 lg:gap-8 items-start">
+        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:pb-8 grid grid-cols-1 lg:grid-cols-[1.55fr_1fr] gap-6 lg:gap-8 items-start">
           {returnToBrandKit === 'studio' && (
             <div className="lg:col-span-2 min-w-0 bg-primary-50 border border-primary-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
               <span className="text-sm font-medium text-primary-900">
@@ -1042,7 +1042,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                     role="tab"
                     aria-selected={active}
                     onClick={() => setStudioTab(tab.id)}
-                    className={`t-press min-h-[48px] px-2 rounded-md text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    className={`t-press min-h-[48px] min-w-0 px-1.5 sm:px-3 rounded-md text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors ${
                       active
                         ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
                         : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
@@ -1062,7 +1062,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
               })}
             </div>
 
-            <div className="p-5" role="tabpanel">
+            <div className="p-4 sm:p-5" role="tabpanel">
               {studioTab === 'presets' && <PresetPicker current={params} onPick={pickPreset} />}
 
               {studioTab === 'tune' && (
@@ -1105,6 +1105,46 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
           <span>No data leaves your device unless you publish a typeface to the library.</span>
         </div>
       </footer>
+
+      <nav
+        aria-label="Primary mobile"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface/95 backdrop-blur-md border-t border-neutral-200 shadow-elevation-3"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <div className="grid grid-cols-5">
+          {(
+            [
+              { id: 'knowledge', label: 'Map', Icon: MindmapIcon },
+              { id: 'studio', label: 'Fonts', Icon: TypeStudioIcon },
+              { id: 'logo', label: 'Logo', Icon: LogoStudioIcon },
+              { id: 'brand', label: 'Brand', Icon: BrandKitIcon },
+              { id: 'library', label: 'Library', Icon: LibraryIcon },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = view === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => switchView(id)}
+                aria-current={active ? 'page' : undefined}
+                className={`t-press relative min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                  active ? 'text-primary-600 font-semibold' : 'text-neutral-600 hover:text-neutral-900'
+                }`}
+              >
+                {active && (
+                  <span
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 rounded-full bg-primary-600"
+                    aria-hidden="true"
+                  />
+                )}
+                <Icon className="w-5 h-5 shrink-0" />
+                <span className="leading-none">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       <CameraControl active={cameraActive} onClose={() => setCameraActive(false)} />
     </div>

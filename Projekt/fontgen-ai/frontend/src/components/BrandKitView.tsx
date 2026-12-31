@@ -687,8 +687,8 @@ export function BrandKitView({
   ];
 
   return (
-    <div className="t-panel-reveal min-w-0">
-      <div className="grid grid-cols-1 lg:grid-cols-[390px_1fr] xl:grid-cols-[430px_1fr] gap-6 lg:gap-8 items-start">
+    <div className="t-panel-reveal min-w-0 overflow-x-hidden">
+      <div className="grid grid-cols-1 lg:grid-cols-[390px_1fr] xl:grid-cols-[430px_1fr] gap-6 lg:gap-8 items-start min-w-0">
         {/* LEFT COLUMN — ONE Tabbed Builder Card */}
         <section
           className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 overflow-hidden flex flex-col min-w-0"
@@ -747,9 +747,9 @@ export function BrandKitView({
           </div>
 
           {/* 3 Segmented Tabs */}
-          <div className="p-2 border-b border-neutral-200 bg-surface-subtle">
+          <div className="p-2 border-b border-neutral-200 bg-surface-subtle min-w-0 overflow-x-hidden">
             <div
-              className="grid grid-cols-3 gap-1 p-1 rounded-md bg-neutral-100 border border-neutral-200"
+              className="grid grid-cols-3 gap-1 p-1 rounded-md bg-neutral-100 border border-neutral-200 min-w-0"
               role="tablist"
               aria-label="Brand Kit Sections"
             >
@@ -768,7 +768,7 @@ export function BrandKitView({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setBuilderTab(tab.id)}
-                    className={`t-press min-h-[48px] px-2 rounded-md text-xs font-semibold transition-colors ${
+                    className={`t-press min-w-0 min-h-[48px] px-2 rounded-md text-xs font-semibold truncate transition-colors ${
                       active
                         ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
                         : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
@@ -782,10 +782,10 @@ export function BrandKitView({
           </div>
 
           {/* Active Tab Body */}
-          <div className="p-4 flex-1 space-y-4">
+          <div className="p-4 flex-1 space-y-4 min-w-0 overflow-x-hidden">
             {builderTab === 'logo' && (
-              <div className="space-y-4" role="tabpanel" aria-label="Logo Mark">
-                <div className="flex items-center justify-between gap-2">
+              <div className="space-y-4 min-w-0" role="tabpanel" aria-label="Logo Mark">
+                <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                   <p className="text-xs text-neutral-500 leading-snug">
                     Active studio mark, saved logos, or geometric starters
                   </p>
@@ -857,8 +857,8 @@ export function BrandKitView({
             )}
 
             {builderTab === 'font' && (
-              <div className="space-y-4" role="tabpanel" aria-label="Typography">
-                <div className="flex items-center justify-between gap-2">
+              <div className="space-y-4 min-w-0" role="tabpanel" aria-label="Typography">
+                <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                   <p className="text-xs text-neutral-500 leading-snug">
                     Live parametric typeface rendered in browser
                   </p>
@@ -1049,11 +1049,11 @@ export function BrandKitView({
                 </div>
 
                 {/* 4 Color Pickers */}
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 min-w-0">
                   {colorFields.map(({ key, label, againstColor, againstLabel }) => (
                     <div
                       key={key}
-                      className="rounded-md border border-neutral-200 bg-surface-subtle p-2 space-y-1.5"
+                      className="rounded-md border border-neutral-200 bg-surface-subtle p-2.5 sm:p-2 space-y-1.5 min-w-0"
                     >
                       <label
                         htmlFor={`brandkit-color-${key}`}
@@ -1061,7 +1061,7 @@ export function BrandKitView({
                       >
                         {label}
                       </label>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2 sm:gap-1.5 min-w-0">
                         <ContrastColorPicker
                           id={`brandkit-color-${key}`}
                           label={label}
@@ -1079,7 +1079,7 @@ export function BrandKitView({
                           }
                           aria-label={`${label} hex value`}
                           maxLength={7}
-                          className="w-full min-h-[36px] px-2 rounded-md border border-neutral-300 bg-surface font-mono text-xs text-neutral-900 uppercase"
+                          className="w-full min-w-0 min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-2 rounded-md border border-neutral-300 bg-surface font-mono text-xs text-neutral-900 uppercase"
                         />
                       </div>
                     </div>
@@ -1096,7 +1096,7 @@ export function BrandKitView({
           </div>
 
           {/* Pinned Bottom Action Footer */}
-          <div className="p-3.5 border-t border-neutral-200 bg-surface-subtle flex items-center gap-2">
+          <div className="p-3.5 border-t border-neutral-200 bg-surface-subtle flex flex-wrap items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={handleSaveKit}
@@ -1142,9 +1142,9 @@ export function BrandKitView({
           aria-label="Brand System Showcase"
         >
           {/* Showcase Tab Bar */}
-          <div className="px-4 py-3 border-b border-neutral-200 bg-surface-subtle flex flex-wrap items-center justify-between gap-3">
+          <div className="px-4 py-3 border-b border-neutral-200 bg-surface-subtle flex flex-wrap items-center justify-between gap-3 min-w-0 overflow-x-hidden">
             <div
-              className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1"
+              className="inline-flex flex-wrap items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1 min-w-0 max-w-full"
               role="tablist"
               aria-label="Showcase views"
             >
@@ -1153,7 +1153,7 @@ export function BrandKitView({
                 role="tab"
                 aria-selected={showcaseTab === 'lockups'}
                 onClick={() => setShowcaseTab('lockups')}
-                className={`t-press px-3.5 min-h-[44px] rounded-md text-xs font-semibold transition-colors ${
+                className={`t-press min-w-0 px-3 sm:px-3.5 min-h-[44px] rounded-md text-xs font-semibold transition-colors ${
                   showcaseTab === 'lockups'
                     ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
                     : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
@@ -1166,7 +1166,7 @@ export function BrandKitView({
                 role="tab"
                 aria-selected={showcaseTab === 'mockups'}
                 onClick={() => setShowcaseTab('mockups')}
-                className={`t-press px-3.5 min-h-[44px] rounded-md text-xs font-semibold transition-colors ${
+                className={`t-press min-w-0 px-3 sm:px-3.5 min-h-[44px] rounded-md text-xs font-semibold transition-colors ${
                   showcaseTab === 'mockups'
                     ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
                     : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
@@ -1176,13 +1176,13 @@ export function BrandKitView({
               </button>
             </div>
 
-            <span className="text-xs font-mono text-neutral-500 truncate">
+            <span className="text-xs font-mono text-neutral-500 truncate min-w-0 max-w-full">
               {effectiveFontName}
             </span>
           </div>
 
           {/* Showcase Body */}
-          <div className="p-5 sm:p-6 space-y-6">
+          <div className="p-4 sm:p-6 space-y-6 min-w-0 overflow-x-hidden">
             {showcaseTab === 'lockups' ? (
               <div className="space-y-6" role="tabpanel" aria-label="Lockups and Marks">
                 {/* Horizontal Lockups: Light / Dark / Primary */}
@@ -1442,17 +1442,17 @@ export function BrandKitView({
                 </div>
               </div>
             ) : (
-              <div className="space-y-6" role="tabpanel" aria-label="Mockups and CSS Tokens">
+              <div className="space-y-6 min-w-0 overflow-x-hidden" role="tabpanel" aria-label="Mockups and CSS Tokens">
                 {/* Website Header Bar Mockup */}
-                <div className="space-y-2">
+                <div className="space-y-2 min-w-0 overflow-x-hidden">
                   <span className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
                     Website Header
                   </span>
                   <div
-                    className="rounded-md border border-neutral-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                    className="rounded-md border border-neutral-200 px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3 min-w-0 overflow-x-hidden"
                     style={{ backgroundColor: colors.surface, color: colors.ink }}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <LogoMarkSvg
                         pathD={compiledLogo.pathD}
                         fill={colors.primary}
@@ -1490,18 +1490,18 @@ export function BrandKitView({
                 </div>
 
                 {/* Social Media Card Mockup */}
-                <div className="space-y-2">
+                <div className="space-y-2 min-w-0 overflow-x-hidden">
                   <span className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
                     Social Media Card
                   </span>
                   <div
-                    className="rounded-lg border border-neutral-800/20 p-6 sm:p-8 flex flex-col justify-between min-h-[220px] gap-6 relative overflow-hidden"
+                    className="rounded-lg border border-neutral-800/20 p-5 sm:p-8 flex flex-col justify-between min-h-[220px] gap-6 relative overflow-hidden min-w-0"
                     style={{ backgroundColor: colors.ink, color: colors.surface }}
                   >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <span
-                          className="w-9 h-9 flex items-center justify-center p-1.5"
+                          className="w-9 h-9 flex items-center justify-center p-1.5 shrink-0"
                           style={{
                             borderRadius: '28%',
                             backgroundColor: colors.primary,
@@ -1515,14 +1515,14 @@ export function BrandKitView({
                           />
                         </span>
                         <span
-                          className="text-sm font-semibold tracking-tight"
+                          className="text-sm font-semibold tracking-tight truncate"
                           style={{ fontFamily: previewFontStack }}
                         >
                           {displayBrandName}
                         </span>
                       </div>
                       <span
-                        className="inline-flex items-center px-2.5 py-1 rounded-pill text-[11px] font-semibold"
+                        className="inline-flex items-center px-2.5 py-1 rounded-pill text-[11px] font-semibold shrink-0"
                         style={{
                           backgroundColor: colors.accent,
                           color: '#ffffff',
@@ -1533,23 +1533,23 @@ export function BrandKitView({
                       </span>
                     </div>
 
-                    <div className="space-y-2 max-w-lg">
+                    <div className="space-y-2 max-w-lg min-w-0">
                       <p
-                        className="text-2xl sm:text-3xl font-bold leading-tight tracking-tight"
+                        className="text-2xl sm:text-3xl font-bold leading-tight tracking-tight break-words"
                         style={{ fontFamily: previewFontStack }}
                       >
                         {displayTagline || `${displayBrandName} — Built to stand out.`}
                       </p>
-                      <div className="flex items-center gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2 pt-1 min-w-0">
                         <span
-                          className="h-1.5 w-10 rounded-pill"
+                          className="h-1.5 w-10 rounded-pill shrink-0"
                           style={{ backgroundColor: colors.primary }}
                         />
                         <span
-                          className="h-1.5 w-5 rounded-pill"
+                          className="h-1.5 w-5 rounded-pill shrink-0"
                           style={{ backgroundColor: colors.accent }}
                         />
-                        <span className="text-xs opacity-70 ml-1 font-mono">
+                        <span className="text-xs opacity-70 ml-1 font-mono truncate min-w-0">
                           {effectiveFontName}
                         </span>
                       </div>
@@ -1558,9 +1558,9 @@ export function BrandKitView({
                 </div>
 
                 {/* tokens.css with 1-Click Copy */}
-                <div className="pt-4 border-t border-neutral-200 space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
+                <div className="pt-4 border-t border-neutral-200 space-y-3 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+                    <div className="min-w-0">
                       <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
                         CSS Design Tokens (tokens.css)
                       </h2>

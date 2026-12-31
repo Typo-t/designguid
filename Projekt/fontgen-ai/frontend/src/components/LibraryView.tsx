@@ -53,7 +53,7 @@ function formatSavedDate(iso: string): string {
 function SkeletonCard() {
   return (
     <div
-      className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-4 flex flex-col gap-3"
+      className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-4 flex flex-col gap-3 min-w-0"
       aria-hidden="true"
     >
       <div className="skeleton h-16 w-full" />
@@ -82,7 +82,7 @@ function Card({ entry, onOpen }: { entry: LibraryEntry; onOpen: (e: LibraryEntry
   const downloadFamily = () => downloadFont(buildFamilyZip(entry.params, entry.name), `${fileSlug(entry.name)}-family.zip`);
 
   return (
-    <article className="t-hover-lift bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-4 flex flex-col gap-3">
+    <article className="t-hover-lift bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-4 flex flex-col gap-3 min-w-0">
       <div className="overflow-hidden bg-surface-subtle border border-neutral-200/70 rounded-md px-3 py-2.5" aria-label={`Preview of ${entry.name}`}>
         {preview && (
           <svg viewBox={`0 0 ${preview.width} ${preview.height}`} className="w-full h-auto max-h-16" role="img" aria-label="Hamburgefonstiv">
@@ -102,11 +102,11 @@ function Card({ entry, onOpen }: { entry: LibraryEntry; onOpen: (e: LibraryEntry
         )}
         {entry.description && <p className="text-sm text-neutral-600 mt-1.5 line-clamp-2">{entry.description}</p>}
       </div>
-      <div className="flex gap-2 mt-auto pt-1">
+      <div className="flex flex-wrap gap-2 mt-auto pt-1">
         <button
           type="button"
           onClick={() => onOpen(entry)}
-          className="t-press flex-1 px-3 min-h-[48px] rounded-md text-sm font-medium bg-primary-600 hover:bg-primary-700 text-white transition-colors"
+          className="t-press flex-1 min-w-[120px] px-3 min-h-[48px] rounded-md text-sm font-medium bg-primary-600 hover:bg-primary-700 text-white whitespace-nowrap transition-colors"
         >
           Open in studio
         </button>
@@ -114,7 +114,7 @@ function Card({ entry, onOpen }: { entry: LibraryEntry; onOpen: (e: LibraryEntry
           <a
             href={zipDownloadUrl(entry.zip)}
             rel="noopener"
-            className="t-press flex-1 px-3 min-h-[48px] rounded-md text-sm font-medium bg-surface hover:bg-neutral-50 text-neutral-800 border border-neutral-300 transition-colors inline-flex items-center justify-center gap-1.5"
+            className="t-press flex-1 min-w-[120px] px-3 min-h-[48px] rounded-md text-sm font-medium bg-surface hover:bg-neutral-50 text-neutral-800 border border-neutral-300 whitespace-nowrap transition-colors inline-flex items-center justify-center gap-1.5"
             title="Regular, Bold, Italic and Bold Italic as a ZIP"
           >
             <DownloadIcon className="w-4 h-4 shrink-0" />
@@ -124,7 +124,7 @@ function Card({ entry, onOpen }: { entry: LibraryEntry; onOpen: (e: LibraryEntry
           <button
             type="button"
             onClick={downloadFamily}
-            className="t-press flex-1 px-3 min-h-[48px] rounded-md text-sm font-medium bg-surface hover:bg-neutral-50 text-neutral-800 border border-neutral-300 transition-colors inline-flex items-center justify-center gap-1.5"
+            className="t-press flex-1 min-w-[120px] px-3 min-h-[48px] rounded-md text-sm font-medium bg-surface hover:bg-neutral-50 text-neutral-800 border border-neutral-300 whitespace-nowrap transition-colors inline-flex items-center justify-center gap-1.5"
             title="Regular, Bold, Italic and Bold Italic as a ZIP"
           >
             <DownloadIcon className="w-4 h-4 shrink-0" />
@@ -158,7 +158,7 @@ function LogoCard({
   };
 
   return (
-    <article className="t-hover-lift bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-4 flex flex-col gap-3">
+    <article className="t-hover-lift bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-4 flex flex-col gap-3 min-w-0">
       <div
         className="h-32 rounded-md border border-neutral-200/80 flex items-center justify-center p-4"
         style={{ backgroundColor: saved.doc.bgColor || '#f8f6f2' }}
@@ -185,12 +185,12 @@ function LogoCard({
       </div>
 
       <div className="space-y-2 mt-auto pt-1">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {onOpenLogo && (
             <button
               type="button"
               onClick={() => onOpenLogo(saved)}
-              className="t-press flex-1 px-3 min-h-[48px] rounded-md text-xs sm:text-sm font-medium bg-primary-600 hover:bg-primary-700 text-white transition-colors"
+              className="t-press flex-1 min-w-[132px] px-3 py-2 min-h-[48px] rounded-md text-xs sm:text-sm font-medium leading-tight text-center bg-primary-600 hover:bg-primary-700 text-white transition-colors"
             >
               Open in Logo Studio
             </button>
@@ -199,17 +199,17 @@ function LogoCard({
             <button
               type="button"
               onClick={() => onUseInBrandKit(saved)}
-              className="t-press flex-1 px-3 min-h-[48px] rounded-md text-xs sm:text-sm font-medium bg-surface hover:bg-neutral-50 text-neutral-800 border border-neutral-300 transition-colors"
+              className="t-press flex-1 min-w-[132px] px-3 py-2 min-h-[48px] rounded-md text-xs sm:text-sm font-medium leading-tight text-center bg-surface hover:bg-neutral-50 text-neutral-800 border border-neutral-300 transition-colors"
             >
               Use in Brand Kit
             </button>
           )}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={handleDownloadSvg}
-            className="t-press flex-1 px-3 min-h-[48px] rounded-md text-xs font-medium bg-surface-subtle hover:bg-neutral-100 text-neutral-800 border border-neutral-200 transition-colors inline-flex items-center justify-center gap-1.5"
+            className="t-press flex-1 min-w-[140px] px-3 min-h-[48px] rounded-md text-xs font-medium bg-surface-subtle hover:bg-neutral-100 text-neutral-800 border border-neutral-200 whitespace-nowrap transition-colors inline-flex items-center justify-center gap-1.5"
           >
             <DownloadIcon className="w-4 h-4 shrink-0" />
             <span>Download .svg</span>
@@ -219,7 +219,7 @@ function LogoCard({
             onClick={() => onDelete(saved.id)}
             aria-label={`Delete ${saved.name}`}
             title="Delete saved logo"
-            className="t-press min-w-[48px] min-h-[48px] px-3 rounded-md text-xs font-medium bg-surface-subtle hover:bg-red-50 text-neutral-600 hover:text-red-700 border border-neutral-200 hover:border-red-200 transition-colors inline-flex items-center justify-center"
+            className="t-press shrink-0 min-w-[48px] min-h-[48px] px-3 rounded-md text-xs font-medium bg-surface-subtle hover:bg-red-50 text-neutral-600 hover:text-red-700 border border-neutral-200 hover:border-red-200 transition-colors inline-flex items-center justify-center"
           >
             <TrashIcon className="w-4 h-4" />
           </button>
@@ -261,7 +261,7 @@ function BrandKitCard({
   };
 
   return (
-    <article className="t-hover-lift bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 overflow-hidden flex flex-col">
+    <article className="t-hover-lift bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 overflow-hidden flex flex-col min-w-0">
       {/* Color Palette Strip */}
       <div className="grid grid-cols-4 h-3 w-full" aria-hidden="true">
         <div style={{ backgroundColor: kit.colors.primary }} />
@@ -301,12 +301,12 @@ function BrandKitCard({
           </p>
         </div>
 
-        <div className="flex gap-2 mt-auto pt-1">
+        <div className="flex flex-wrap gap-2 mt-auto pt-1">
           {onOpenBrandKit && (
             <button
               type="button"
               onClick={() => onOpenBrandKit(kit)}
-              className="t-press flex-1 px-3 min-h-[48px] rounded-md text-xs sm:text-sm font-medium bg-primary-600 hover:bg-primary-700 text-white transition-colors"
+              className="t-press flex-1 min-w-[132px] px-3 py-2 min-h-[48px] rounded-md text-xs sm:text-sm font-medium leading-tight text-center bg-primary-600 hover:bg-primary-700 text-white transition-colors"
             >
               Open in Brand Kit
             </button>
@@ -315,7 +315,7 @@ function BrandKitCard({
             type="button"
             onClick={handleExportZip}
             disabled={exporting}
-            className="t-press px-3 min-h-[48px] rounded-md text-xs font-medium bg-surface hover:bg-neutral-50 text-neutral-800 border border-neutral-300 transition-colors inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+            className="t-press shrink-0 px-3 min-h-[48px] rounded-md text-xs font-medium bg-surface hover:bg-neutral-50 text-neutral-800 border border-neutral-300 whitespace-nowrap transition-colors inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
             title="Download complete Brand Kit ZIP"
           >
             {exporting ? (
@@ -330,7 +330,7 @@ function BrandKitCard({
             onClick={() => onDelete(kit.id)}
             aria-label={`Delete ${kit.name}`}
             title="Delete brand kit"
-            className="t-press min-w-[48px] min-h-[48px] px-3 rounded-md text-xs font-medium bg-surface-subtle hover:bg-red-50 text-neutral-600 hover:text-red-700 border border-neutral-200 hover:border-red-200 transition-colors inline-flex items-center justify-center"
+            className="t-press shrink-0 min-w-[48px] min-h-[48px] px-3 rounded-md text-xs font-medium bg-surface-subtle hover:bg-red-50 text-neutral-600 hover:text-red-700 border border-neutral-200 hover:border-red-200 transition-colors inline-flex items-center justify-center"
           >
             <TrashIcon className="w-4 h-4" />
           </button>
@@ -401,9 +401,9 @@ export function LibraryView({
   return (
     <section className="space-y-5 min-w-0" aria-label="Asset Library">
       {/* Unified 3-Tab Segmented Switcher */}
-      <div className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-3 flex flex-wrap items-center justify-between gap-3 min-w-0">
         <div
-          className="grid grid-cols-3 sm:inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1 w-full sm:w-auto"
+          className="grid grid-cols-3 sm:inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1 w-full sm:w-auto min-w-0"
           role="tablist"
           aria-label="Library sections"
         >
@@ -412,14 +412,14 @@ export function LibraryView({
             role="tab"
             aria-selected={tab === 'fonts'}
             onClick={() => setTab('fonts')}
-            className={`t-press inline-flex items-center justify-center gap-2 px-4 min-h-[48px] rounded-md text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
+            className={`t-press min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 sm:px-4 py-1.5 sm:py-0 min-h-[48px] rounded-md text-[11px] sm:text-sm font-medium leading-tight transition-colors ${
               tab === 'fonts'
                 ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
                 : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
             }`}
           >
             <TypeStudioIcon className="w-4 h-4 shrink-0" />
-            <span>Fonts</span>
+            <span className="truncate max-w-full">Fonts</span>
           </button>
 
           <button
@@ -427,14 +427,14 @@ export function LibraryView({
             role="tab"
             aria-selected={tab === 'logos'}
             onClick={() => setTab('logos')}
-            className={`t-press inline-flex items-center justify-center gap-2 px-4 min-h-[48px] rounded-md text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
+            className={`t-press min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 sm:px-4 py-1.5 sm:py-0 min-h-[48px] rounded-md text-[11px] sm:text-sm font-medium leading-tight transition-colors ${
               tab === 'logos'
                 ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
                 : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
             }`}
           >
             <LogoStudioIcon className="w-4 h-4 shrink-0" />
-            <span>Logos ({savedLogos.length})</span>
+            <span className="truncate max-w-full">Logos ({savedLogos.length})</span>
           </button>
 
           <button
@@ -442,14 +442,14 @@ export function LibraryView({
             role="tab"
             aria-selected={tab === 'kits'}
             onClick={() => setTab('kits')}
-            className={`t-press inline-flex items-center justify-center gap-2 px-4 min-h-[48px] rounded-md text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
+            className={`t-press min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 sm:px-4 py-1.5 sm:py-0 min-h-[48px] rounded-md text-[11px] sm:text-sm font-medium leading-tight transition-colors ${
               tab === 'kits'
                 ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
                 : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
             }`}
           >
             <BrandKitIcon className="w-4 h-4 shrink-0" />
-            <span>Brand Kits ({savedKits.length})</span>
+            <span className="truncate max-w-full">Brand Kits ({savedKits.length})</span>
           </button>
         </div>
 
@@ -464,16 +464,16 @@ export function LibraryView({
 
       {/* TAB 1: FONTS */}
       {tab === 'fonts' && (
-        <div className="space-y-5 t-panel-reveal" role="tabpanel" aria-label="Fonts">
-          <div className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-5 t-panel-reveal min-w-0" role="tabpanel" aria-label="Fonts">
+          <div className="bg-surface rounded-lg border border-neutral-200 shadow-elevation-1 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 min-w-0">
             <div className="min-w-0">
               <h2 className="text-lg font-bold text-neutral-900 leading-tight tracking-tight">Public library</h2>
               <p className="text-sm text-neutral-600 mt-0.5">Community fonts, free to use under CC0. Save yours from the studio.</p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+            <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto min-w-0">
               <div
-                className="inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1"
+                className="grid grid-cols-2 sm:inline-flex items-center p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1 w-full sm:w-auto min-w-0"
                 role="group"
                 aria-label="Sort fonts"
               >
@@ -483,7 +483,7 @@ export function LibraryView({
                     type="button"
                     onClick={() => setSort(k)}
                     aria-pressed={sort === k}
-                    className={`t-press px-3.5 min-h-[48px] rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                    className={`t-press px-2.5 sm:px-3.5 min-h-[44px] sm:min-h-[48px] rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
                       sort === k
                         ? 'bg-neutral-900 hover:bg-neutral-800 text-neutral-50 shadow-elevation-1'
                         : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
@@ -494,7 +494,7 @@ export function LibraryView({
                 ))}
               </div>
 
-              <div className="relative flex-1 sm:flex-initial sm:w-64">
+              <div className="relative w-full sm:flex-1 lg:flex-initial lg:w-64 min-w-0">
                 <SearchIcon className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   value={query}
@@ -582,7 +582,7 @@ export function LibraryView({
                 <SearchIcon className="w-5 h-5" />
               </div>
               <div className="space-y-1 max-w-md mx-auto">
-                <p className="text-base font-bold text-neutral-900">No fonts match “{query.trim()}”</p>
+                <p className="text-base font-bold text-neutral-900 break-words">No fonts match “{query.trim()}”</p>
                 <p className="text-sm text-neutral-600">Try a different font name or author alias.</p>
               </div>
               <button

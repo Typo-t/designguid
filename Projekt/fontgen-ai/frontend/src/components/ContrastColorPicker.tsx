@@ -325,6 +325,9 @@ export function ContrastColorPicker({
     }));
   }, [normalizedHex, hsv.h, hsv.s, hsv.v]);
 
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
   const [coords, setCoords] = useState<{ top: number; left: number; origin: string }>({
     top: 0,
     left: 0,
@@ -332,10 +335,14 @@ export function ContrastColorPicker({
   });
 
   const updatePopoverPosition = useCallback(() => {
+    const vw = window.innerWidth;
+    const mobile = vw < 640;
+    setIsMobile(mobile);
+    if (mobile) return;
+
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const vw = window.innerWidth;
     const vh = window.innerHeight;
     const width = Math.min(POPOVER_WIDTH, vw - VIEWPORT_MARGIN * 2);
 
@@ -504,7 +511,7 @@ export function ContrastColorPicker({
         aria-label={`${label} color picker (${normalizedHex}, ${ratio.toFixed(1)}:1 vs ${againstLabel})`}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className="w-9 h-9 rounded-md border border-neutral-300 shadow-inner cursor-pointer shrink-0 relative transition-transform active:scale-95"
+        className="w-11 h-11 sm:w-9 sm:h-9 rounded-md border border-neutral-300 shadow-inner cursor-pointer shrink-0 relative transition-transform active:scale-95"
         style={{ backgroundColor: normalizedHex }}
       >
         <span
@@ -518,45 +525,69 @@ export function ContrastColorPicker({
       {open &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div
-            ref={popoverRef}
-            role="dialog"
-            aria-label={`${label} accessible color picker`}
-            className="fixed bg-surface border border-neutral-200 rounded-lg shadow-elevation-3 p-3.5 w-[276px] max-w-[calc(100vw-2rem)] z-40 t-dropdown space-y-3"
-            style={
-              {
-                top: `${coords.top}px`,
-                left: `${coords.left}px`,
-                '--dropdown-origin': coords.origin,
-              } as React.CSSProperties
-            }
-          >
-            {/* 1. Header: Label vs Reference + Live Contrast Badge */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-neutral-900 leading-tight truncate">
-                  {label}
-                </p>
-                <p className="text-[11px] text-neutral-500 leading-tight truncate flex items-center gap-1 mt-0.5">
-                  <span>vs {againstLabel}</span>
+          <>
+            <div
+              className="fixed inset-0 z-40 bg-neutral-900/30 sm:hidden"
+              onClick={() => {
+                setOpen(false);
+                triggerRef.current?.focus();
+              }}
+              aria-hidden="true"
+            />
+            <div
+              ref={popoverRef}
+              role="dialog"
+              aria-label={`${label} accessible color picker`}
+              className="fixed inset-x-4 bottom-20 z-50 mx-auto max-w-[320px] max-h-[80svh] overflow-y-auto overscroll-contain sm:inset-auto sm:mx-0 sm:max-w-[calc(100vw-2rem)] sm:w-[276px] sm:z-40 bg-surface border border-neutral-200 rounded-lg shadow-elevation-3 p-3.5 t-dropdown space-y-3"
+              style={
+                isMobile
+                  ? undefined
+                  : ({
+                      top: `${coords.top}px`,
+                      left: `${coords.left}px`,
+                      '--dropdown-origin': coords.origin,
+                    } as React.CSSProperties)
+              }
+            >
+              {/* 1. Header: Label vs Reference + Live Contrast Badge + Mobile Close */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-neutral-900 leading-tight truncate">
+                    {label}
+                  </p>
+                  <p className="text-[11px] text-neutral-500 leading-tight truncate flex items-center gap-1 mt-0.5">
+                    <span>vs {againstLabel}</span>
+                    <span
+                      className="inline-block w-2.5 h-2.5 rounded-full border border-neutral-300 shrink-0"
+                      style={{ backgroundColor: againstColor }}
+                      aria-hidden="true"
+                    />
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
                   <span
-                    className="inline-block w-2.5 h-2.5 rounded-full border border-neutral-300 shrink-0"
-                    style={{ backgroundColor: againstColor }}
-                    aria-hidden="true"
-                  />
-                </p>
+                    className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-[11px] font-semibold ${
+                      passesAA
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                        : 'border-amber-300 bg-amber-50 text-amber-900'
+                    }`}
+                    aria-live="polite"
+                  >
+                    {ratio.toFixed(1)}:1 {passesAAA ? 'AAA' : passesAA ? 'AA' : 'Low'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      triggerRef.current?.focus();
+                    }}
+                    aria-label="Close color picker"
+                    className="sm:hidden shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-md border border-neutral-200 bg-surface-subtle text-neutral-700 hover:bg-neutral-100 text-base font-semibold leading-none"
+                  >
+                    ×
+                  </button>
+                </div>
               </div>
-              <span
-                className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md border font-mono text-[11px] font-semibold ${
-                  passesAA
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                    : 'border-amber-300 bg-amber-50 text-amber-900'
-                }`}
-                aria-live="polite"
-              >
-                {ratio.toFixed(1)}:1 {passesAAA ? 'AAA' : passesAA ? 'AA' : 'Low'}
-              </span>
-            </div>
 
             {/* 2. 2D Saturation x Brightness Square with Live WCAG Curves */}
             <div
@@ -715,7 +746,7 @@ export function ContrastColorPicker({
                   commitHsv(hsv.h - step, hsv.s, hsv.v);
                 }
               }}
-              className="h-4 rounded-full relative cursor-pointer touch-none select-none border border-neutral-300/80"
+              className="h-6 sm:h-4 rounded-full relative cursor-pointer touch-none select-none border border-neutral-300/80"
               style={{
                 background:
                   'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)',
@@ -768,7 +799,8 @@ export function ContrastColorPicker({
                 </span>
               )}
             </div>
-          </div>,
+            </div>
+          </>,
           document.body
         )}
     </>

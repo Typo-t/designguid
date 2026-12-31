@@ -373,8 +373,17 @@ export function LogoStudioView({
         setTemplatesOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setTemplatesOpen(false);
+      }
+    };
     window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [templatesOpen]);
 
   const compiled = useMemo(() => compileLogo(doc), [doc]);
@@ -1269,7 +1278,7 @@ export function LogoStudioView({
   };
 
   const handleResizePointerDown = (
-    e: ReactPointerEvent<SVGRectElement>,
+    e: ReactPointerEvent<SVGElement>,
     shape: LogoShape,
     handle: ResizeHandle
   ) => {
@@ -1812,7 +1821,7 @@ export function LogoStudioView({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0">
       {returnToBrandKit && onBackToBrandKit && (
         <div
           className="bg-primary-50 border border-primary-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
@@ -1847,10 +1856,10 @@ export function LogoStudioView({
 
       {/* ZONE 1 — Slim Top Canvas Bar */}
       <header
-        className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2"
+        className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 min-w-0"
         aria-label="Logo Studio Header"
       >
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <div className="flex items-center gap-2 min-w-0 flex-1 basis-[200px]">
           <input
             type="text"
             value={wordmarkText}
@@ -1860,7 +1869,7 @@ export function LogoStudioView({
             }}
             placeholder={doc.name}
             aria-label="Logo name"
-            className="min-h-[44px] w-full max-w-[240px] px-2.5 rounded-md border border-transparent hover:border-neutral-200 hover:bg-surface-subtle focus:border-neutral-300 focus:bg-surface-subtle text-sm font-semibold text-neutral-900 bg-transparent transition-colors truncate"
+            className="flex-1 min-w-[140px] max-w-[240px] min-h-[44px] px-2.5 rounded-md border border-transparent hover:border-neutral-200 hover:bg-surface-subtle focus:border-neutral-300 focus:bg-surface-subtle text-sm font-semibold text-neutral-900 bg-transparent transition-colors truncate"
           />
           <span
             className="inline-flex items-center gap-1.5 text-xs text-neutral-500 shrink-0"
@@ -1877,7 +1886,7 @@ export function LogoStudioView({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
           {/* Templates Popover */}
           <div ref={templatesMenuRef} className="relative">
             <button
@@ -1900,39 +1909,46 @@ export function LogoStudioView({
             </button>
 
             {templatesOpen && (
-              <div
-                role="menu"
-                aria-label="Starter logo templates"
-                className="absolute right-0 mt-1.5 w-64 rounded-lg border border-neutral-200 bg-surface shadow-elevation-3 p-1.5 z-30 space-y-0.5"
-              >
-                {LOGO_TEMPLATES.map((tpl) => {
-                  const active = doc.name === tpl.doc.name && doc.shapes.length === tpl.doc.shapes.length;
-                  return (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setTemplatesOpen(false);
-                        loadTemplate(tpl.id);
-                      }}
-                      className={`t-press w-full text-left px-3 py-2 min-h-[44px] rounded-md transition-colors flex items-start justify-between gap-2 ${
-                        active
-                          ? 'bg-neutral-100 text-neutral-900'
-                          : 'text-neutral-700 hover:bg-neutral-50 hover:text-neutral-900'
-                      }`}
-                    >
-                      <span className="min-w-0">
-                        <span className="block text-xs font-semibold leading-snug">{tpl.label}</span>
-                        <span className="block text-[11px] text-neutral-500 leading-snug mt-0.5">
-                          {tpl.description}
+              <>
+                <div
+                  className="fixed inset-0 z-40 bg-neutral-900/30 sm:hidden"
+                  onClick={() => setTemplatesOpen(false)}
+                  aria-hidden="true"
+                />
+                <div
+                  role="menu"
+                  aria-label="Starter logo templates"
+                  className="fixed inset-x-3 top-20 max-h-[70svh] overflow-y-auto overscroll-contain sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-64 sm:max-h-none rounded-lg border border-neutral-200 bg-surface shadow-elevation-3 p-1.5 z-50 sm:z-30 space-y-0.5"
+                >
+                  {LOGO_TEMPLATES.map((tpl) => {
+                    const active = doc.name === tpl.doc.name && doc.shapes.length === tpl.doc.shapes.length;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setTemplatesOpen(false);
+                          loadTemplate(tpl.id);
+                        }}
+                        className={`t-press w-full text-left px-3 py-2 min-h-[44px] rounded-md transition-colors flex items-start justify-between gap-2 ${
+                          active
+                            ? 'bg-neutral-100 text-neutral-900'
+                            : 'text-neutral-700 hover:bg-neutral-50 hover:text-neutral-900'
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-xs font-semibold leading-snug">{tpl.label}</span>
+                          <span className="block text-[11px] text-neutral-500 leading-snug mt-0.5">
+                            {tpl.description}
+                          </span>
                         </span>
-                      </span>
-                      {active && <CheckIcon className="w-4 h-4 text-neutral-900 shrink-0 mt-0.5" />}
-                    </button>
-                  );
-                })}
-              </div>
+                        {active && <CheckIcon className="w-4 h-4 text-neutral-900 shrink-0 mt-0.5" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
             )}
           </div>
 
@@ -2011,7 +2027,7 @@ export function LogoStudioView({
             onPointerUp={handleCanvasPointerUp}
             onPointerLeave={() => setHoverSnap(null)}
             onDoubleClick={handleCanvasDoubleClick}
-            className={`block aspect-square w-full max-h-[calc(100svh-230px)] min-h-[420px] mx-auto select-none touch-none ${
+            className={`block aspect-square w-full max-h-[58svh] sm:max-h-[calc(100svh-230px)] min-h-[280px] sm:min-h-[420px] mx-auto select-none touch-none ${
               tool === 'select' ? 'cursor-default' : 'cursor-crosshair'
             }`}
             role="application"
@@ -2289,19 +2305,29 @@ export function LogoStudioView({
                     { id: 'sw' as const, x: selectedBounds.minX, y: selectedBounds.maxY, cursor: 'nesw-resize' },
                   ] as const
                 ).map((h) => (
-                  <rect
+                  <g
                     key={h.id}
-                    x={h.x - 10}
-                    y={h.y - 10}
-                    width={20}
-                    height={20}
-                    rx={3}
-                    fill="#ffffff"
-                    stroke={selectedShape.op === 'intersect' ? '#0f766e' : '#a13114'}
-                    strokeWidth={3}
                     style={{ cursor: h.cursor }}
                     onPointerDown={(e) => handleResizePointerDown(e, selectedShape, h.id)}
-                  />
+                  >
+                    <circle
+                      cx={h.x}
+                      cy={h.y}
+                      r={28}
+                      fill="transparent"
+                    />
+                    <rect
+                      x={h.x - 10}
+                      y={h.y - 10}
+                      width={20}
+                      height={20}
+                      rx={3}
+                      fill="#ffffff"
+                      stroke={selectedShape.op === 'intersect' ? '#0f766e' : '#a13114'}
+                      strokeWidth={3}
+                      className="pointer-events-none"
+                    />
+                  </g>
                 ))}
               </g>
             )}
@@ -2415,8 +2441,8 @@ export function LogoStudioView({
 
           {/* Floating Top-Center Grid Path Helper Pill */}
           {draftLine.length > 0 && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-neutral-900/90 backdrop-blur-sm text-neutral-50 text-xs shadow-elevation-2">
-              <span className="whitespace-nowrap">Click grid points · Enter to finish · Esc to cancel</span>
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 inline-flex flex-wrap items-center justify-center gap-2 max-w-[calc(100%-1.5rem)] px-3 py-1.5 rounded-2xl sm:rounded-full bg-neutral-900/90 backdrop-blur-sm text-neutral-50 text-xs shadow-elevation-2">
+              <span className="text-center">Click grid points · Enter to finish · Esc to cancel</span>
               {draftLine.length >= 2 && (
                 <button
                   type="button"
@@ -2448,9 +2474,9 @@ export function LogoStudioView({
         </div>
 
         {/* Floating Bottom-Center Tool Pill (Excalidraw style) */}
-        <div className="mt-3 flex justify-center">
+        <div className="mt-3 flex justify-center min-w-0 max-w-full">
           <div
-            className="inline-flex flex-wrap items-center justify-center gap-1 p-1.5 rounded-full bg-surface/95 backdrop-blur-sm border border-neutral-200 shadow-elevation-3"
+            className="inline-flex flex-nowrap sm:flex-wrap items-center justify-start sm:justify-center gap-1 p-1.5 max-w-full overflow-x-auto no-scrollbar rounded-full bg-surface/95 backdrop-blur-sm border border-neutral-200 shadow-elevation-3"
             role="toolbar"
             aria-label="Drawing tools and history"
           >
@@ -2461,7 +2487,7 @@ export function LogoStudioView({
                 onClick={() => selectTool(t.id)}
                 aria-pressed={tool === t.id}
                 title={`${t.label} (${t.shortcut})`}
-                className={`t-press inline-flex items-center justify-center gap-1.5 px-3 min-w-[44px] min-h-[44px] rounded-full text-xs font-medium transition-colors ${
+                className={`t-press inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 min-w-[44px] min-h-[44px] shrink-0 rounded-full text-xs font-medium transition-colors ${
                   tool === t.id
                     ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1'
                     : 'text-neutral-700 hover:text-neutral-900 hover:bg-neutral-100'
@@ -2489,7 +2515,7 @@ export function LogoStudioView({
               disabled={history.past.length === 0}
               title="Undo (Ctrl+Z)"
               aria-label="Undo"
-              className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full text-neutral-700 hover:bg-neutral-100 disabled:opacity-35 disabled:pointer-events-none transition-colors"
+              className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] shrink-0 rounded-full text-neutral-700 hover:bg-neutral-100 disabled:opacity-35 disabled:pointer-events-none transition-colors"
             >
               <UndoIcon className="w-4 h-4" />
             </button>
@@ -2499,7 +2525,7 @@ export function LogoStudioView({
               disabled={history.future.length === 0}
               title="Redo (Ctrl+Y)"
               aria-label="Redo"
-              className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full text-neutral-700 hover:bg-neutral-100 disabled:opacity-35 disabled:pointer-events-none transition-colors"
+              className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] shrink-0 rounded-full text-neutral-700 hover:bg-neutral-100 disabled:opacity-35 disabled:pointer-events-none transition-colors"
             >
               <RedoIcon className="w-4 h-4" />
             </button>
@@ -2509,10 +2535,10 @@ export function LogoStudioView({
 
       {/* ZONE 3 — ONE Clean Right-Side Tabbed Inspector */}
       <aside className="lg:col-span-4 xl:col-span-3 min-w-0 lg:sticky lg:top-20" aria-label="Logo Inspector">
-        <div className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 overflow-hidden">
+        <div className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 overflow-hidden min-w-0">
           {/* 3 Crisp Inspector Tabs */}
           <div
-            className="grid grid-cols-3 border-b border-neutral-200 bg-surface-subtle"
+            className="grid grid-cols-3 border-b border-neutral-200 bg-surface-subtle min-w-0"
             role="tablist"
             aria-label="Inspector sections"
           >
@@ -2521,7 +2547,7 @@ export function LogoStudioView({
               role="tab"
               aria-selected={inspectorTab === 'design'}
               onClick={() => setInspectorTab('design')}
-              className={`min-h-[48px] px-2 text-xs font-semibold transition-colors ${
+              className={`min-w-0 min-h-[48px] px-2 text-xs font-semibold truncate transition-colors ${
                 inspectorTab === 'design'
                   ? 'bg-surface text-neutral-900 border-b-2 border-neutral-900 -mb-px'
                   : 'text-neutral-500 hover:text-neutral-800 hover:bg-neutral-100/60'
@@ -2534,7 +2560,7 @@ export function LogoStudioView({
               role="tab"
               aria-selected={inspectorTab === 'layers'}
               onClick={() => setInspectorTab('layers')}
-              className={`min-h-[48px] px-2 text-xs font-semibold transition-colors ${
+              className={`min-w-0 min-h-[48px] px-2 text-xs font-semibold truncate transition-colors ${
                 inspectorTab === 'layers'
                   ? 'bg-surface text-neutral-900 border-b-2 border-neutral-900 -mb-px'
                   : 'text-neutral-500 hover:text-neutral-800 hover:bg-neutral-100/60'
@@ -2547,7 +2573,7 @@ export function LogoStudioView({
               role="tab"
               aria-selected={inspectorTab === 'preview'}
               onClick={() => setInspectorTab('preview')}
-              className={`min-h-[48px] px-2 text-xs font-semibold transition-colors ${
+              className={`min-w-0 min-h-[48px] px-2 text-xs font-semibold truncate transition-colors ${
                 inspectorTab === 'preview'
                   ? 'bg-surface text-neutral-900 border-b-2 border-neutral-900 -mb-px'
                   : 'text-neutral-500 hover:text-neutral-800 hover:bg-neutral-100/60'
@@ -2560,15 +2586,15 @@ export function LogoStudioView({
           {/* Tab Body */}
           <div
             role="tabpanel"
-            className="p-4 space-y-4 lg:max-h-[calc(100svh-10rem)] lg:overflow-y-auto"
+            className="p-4 space-y-4 min-w-0 overflow-x-hidden lg:max-h-[calc(100svh-10rem)] lg:overflow-y-auto"
           >
             {/* TAB 1: DESIGN (Context-Sensitive) */}
             {inspectorTab === 'design' && (
               <>
                 {selectedShapes.length >= 1 ? (
                   /* SELECTION INSPECTOR */
-                  <div className="t-panel-reveal space-y-4">
-                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-neutral-200">
+                  <div className="t-panel-reveal space-y-4 min-w-0">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-neutral-200 min-w-0">
                       <span className="text-xs font-bold uppercase tracking-wider text-neutral-700 truncate">
                         {selectedShape
                           ? KIND_LABELS[selectedShape.kind]
@@ -2579,7 +2605,7 @@ export function LogoStudioView({
                       <button
                         type="button"
                         onClick={() => setSelectedIds([])}
-                        className="t-press inline-flex items-center gap-1 px-2 min-h-[36px] rounded-sm text-xs font-medium text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 shrink-0"
+                        className="t-press inline-flex items-center gap-1 px-2 min-h-[44px] rounded-sm text-xs font-medium text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 shrink-0"
                       >
                         <ArrowLeftIcon className="w-3.5 h-3.5" />
                         <span>Canvas settings</span>
@@ -2587,10 +2613,10 @@ export function LogoStudioView({
                     </div>
 
                     {/* Boolean Mode */}
-                    <div className="space-y-1.5">
+                    <div className="space-y-1.5 min-w-0">
                       <span className="block text-xs font-medium text-neutral-600">Boolean Mode</span>
                       <div
-                        className="grid grid-cols-3 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1"
+                        className="grid grid-cols-3 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-1 min-w-0"
                         role="group"
                         aria-label="Boolean operation"
                       >
@@ -2598,40 +2624,40 @@ export function LogoStudioView({
                           type="button"
                           onClick={() => handleOpMode('add')}
                           aria-pressed={commonSelectedOp === 'add'}
-                          className={`t-press inline-flex items-center justify-center gap-1 min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
+                          className={`t-press min-w-0 inline-flex items-center justify-center gap-1 min-h-[44px] rounded-sm text-xs font-medium transition-colors ${
                             commonSelectedOp === 'add'
                               ? 'bg-neutral-900 text-neutral-50'
                               : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
                           }`}
                         >
-                          <PlusIcon className="w-3.5 h-3.5" />
-                          <span>Add</span>
+                          <PlusIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Add</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => handleOpMode('cut')}
                           aria-pressed={commonSelectedOp === 'cut'}
-                          className={`t-press inline-flex items-center justify-center gap-1 min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
+                          className={`t-press min-w-0 inline-flex items-center justify-center gap-1 min-h-[44px] rounded-sm text-xs font-medium transition-colors ${
                             commonSelectedOp === 'cut'
                               ? 'bg-primary-600 text-white'
                               : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
                           }`}
                         >
-                          <SubtractIcon className="w-3.5 h-3.5" />
-                          <span>Cut</span>
+                          <SubtractIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Cut</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => handleOpMode('intersect')}
                           aria-pressed={commonSelectedOp === 'intersect'}
-                          className={`t-press inline-flex items-center justify-center gap-1 min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
+                          className={`t-press min-w-0 inline-flex items-center justify-center gap-1 min-h-[44px] rounded-sm text-xs font-medium transition-colors ${
                             commonSelectedOp === 'intersect'
                               ? 'bg-[#0f766e] text-white'
                               : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
                           }`}
                         >
-                          <IntersectIcon className="w-3.5 h-3.5" />
-                          <span>Int</span>
+                          <IntersectIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Int</span>
                         </button>
                       </div>
                     </div>
@@ -2680,17 +2706,17 @@ export function LogoStudioView({
 
                     {/* Single-Shape Geometry Controls */}
                     {selectedShape && (
-                      <div className="space-y-3 pt-3 border-t border-neutral-200">
+                      <div className="space-y-3 pt-3 border-t border-neutral-200 min-w-0">
                         {selectedShape.kind === 'rect' && (
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between gap-2">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <label htmlFor="logo-radius" className="text-xs font-medium text-neutral-700">
                                 Corner Radius: {Math.round(selectedShape.radius ?? 0)}%
                               </label>
                               <button
                                 type="button"
                                 onClick={() => updateSelectedCommit({ radius: 28 })}
-                                className="t-press px-2.5 min-h-[32px] rounded-sm border border-neutral-200 bg-surface-subtle text-xs font-medium text-neutral-700 hover:bg-neutral-100"
+                                className="t-press px-2.5 min-h-[44px] rounded-sm border border-neutral-200 bg-surface-subtle text-xs font-medium text-neutral-700 hover:bg-neutral-100"
                               >
                                 28% Squircle
                               </button>
@@ -2705,23 +2731,23 @@ export function LogoStudioView({
                               onPointerDown={beginSliderGesture}
                               onPointerUp={endSliderGesture}
                               onChange={(e) => updateSelectedLive({ radius: Number(e.target.value) })}
-                              className="w-full"
+                              className="w-full min-w-0 min-h-[44px]"
                             />
                           </div>
                         )}
 
                         {selectedShape.kind === 'polygon' && (
-                          <div className="space-y-1.5">
+                          <div className="space-y-1.5 min-w-0">
                             <span className="block text-xs font-medium text-neutral-700">
                               Sides: {selectedShape.sides ?? 6}
                             </span>
-                            <div className="grid grid-cols-6 gap-1">
+                            <div className="grid grid-cols-6 gap-1 min-w-0">
                               {[3, 4, 5, 6, 7, 8].map((n) => (
                                 <button
                                   key={n}
                                   type="button"
                                   onClick={() => updateSelectedCommit({ sides: n })}
-                                  className={`t-press min-h-[40px] rounded-md text-xs font-medium border ${
+                                  className={`t-press min-w-0 min-h-[44px] rounded-md text-xs font-medium border ${
                                     (selectedShape.sides ?? 6) === n
                                       ? 'bg-neutral-900 text-neutral-50 border-neutral-900'
                                       : 'bg-surface text-neutral-700 border-neutral-200 hover:bg-neutral-100'
@@ -2734,7 +2760,7 @@ export function LogoStudioView({
                           </div>
                         )}
 
-                        <div className="space-y-1">
+                        <div className="space-y-1 min-w-0">
                           <label htmlFor="logo-stroke" className="block text-xs font-medium text-neutral-700">
                             {selectedShape.kind === 'line'
                               ? `Path Width: ${Math.round(selectedShape.strokeWidth ?? 56)}u`
@@ -2755,11 +2781,11 @@ export function LogoStudioView({
                                 strokeWidth: selectedShape.kind === 'line' ? Math.max(12, val) : val < 12 ? 0 : val,
                               });
                             }}
-                            className="w-full"
+                            className="w-full min-w-0 min-h-[44px]"
                           />
                         </div>
 
-                        <div className="space-y-1">
+                        <div className="space-y-1 min-w-0">
                           <label htmlFor="logo-rot" className="block text-xs font-medium text-neutral-700">
                             Rotation: {Math.round(selectedShape.rotation ?? 0)}°
                           </label>
@@ -2773,21 +2799,21 @@ export function LogoStudioView({
                             onPointerDown={beginSliderGesture}
                             onPointerUp={endSliderGesture}
                             onChange={(e) => updateSelectedLive({ rotation: Number(e.target.value) })}
-                            className="w-full"
+                            className="w-full min-w-0 min-h-[44px]"
                           />
                         </div>
                       </div>
                     )}
 
                     {/* Compact Mirror Selection */}
-                    <div className="space-y-2.5 pt-3 border-t border-neutral-200">
+                    <div className="space-y-2.5 pt-3 border-t border-neutral-200 min-w-0">
                       <span className="block text-xs font-medium text-neutral-600">Mirror Selection</span>
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-2 gap-1.5 min-w-0">
                         <button
                           type="button"
                           onClick={() => mirrorSelectedCopy('x')}
                           title="Create a horizontally mirrored copy across the canvas center"
-                          className="t-press px-2.5 min-h-[40px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                          className="t-press min-w-0 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
                         >
                           Mirror X
                         </button>
@@ -2795,7 +2821,7 @@ export function LogoStudioView({
                           type="button"
                           onClick={() => mirrorSelectedCopy('y')}
                           title="Create a vertically mirrored copy across the canvas center"
-                          className="t-press px-2.5 min-h-[40px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                          className="t-press min-w-0 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
                         >
                           Mirror Y
                         </button>
@@ -2803,7 +2829,7 @@ export function LogoStudioView({
                           type="button"
                           onClick={() => flipSelectedInPlace('x')}
                           title="Flip selected shapes horizontally in place"
-                          className="t-press px-2.5 min-h-[40px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                          className="t-press min-w-0 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
                         >
                           Flip X
                         </button>
@@ -2811,16 +2837,16 @@ export function LogoStudioView({
                           type="button"
                           onClick={() => flipSelectedInPlace('y')}
                           title="Flip selected shapes vertically in place"
-                          className="t-press px-2.5 min-h-[40px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                          className="t-press min-w-0 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
                         >
                           Flip Y
                         </button>
                       </div>
 
-                      <div className="space-y-1">
+                      <div className="space-y-1 min-w-0">
                         <span className="block text-xs font-medium text-neutral-600">Live Mirror</span>
                         <div
-                          className="grid grid-cols-4 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
+                          className="grid grid-cols-4 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5 min-w-0"
                           role="group"
                           aria-label="Live mirror for selection only"
                         >
@@ -2830,7 +2856,7 @@ export function LogoStudioView({
                               type="button"
                               onClick={() => setSelectedSymmetry(opt.id)}
                               aria-pressed={commonSelectedSymmetry === opt.id}
-                              className={`t-press min-h-[38px] rounded-sm text-xs font-medium transition-colors ${
+                              className={`t-press min-w-0 min-h-[44px] rounded-sm text-xs font-medium transition-colors ${
                                 commonSelectedSymmetry === opt.id
                                   ? 'bg-neutral-900 text-neutral-50'
                                   : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
@@ -2845,15 +2871,15 @@ export function LogoStudioView({
                   </div>
                 ) : (
                   /* CANVAS & TRACING SETTINGS */
-                  <div className="t-panel-reveal space-y-4">
+                  <div className="t-panel-reveal space-y-4 min-w-0">
                     {/* Grid */}
-                    <div className="space-y-2.5">
+                    <div className="space-y-2.5 min-w-0">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-700">
                         <GridIcon className="w-3.5 h-3.5 text-neutral-500" />
                         <span>Grid</span>
                       </span>
                       <div
-                        className="grid grid-cols-3 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
+                        className="grid grid-cols-3 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5 min-w-0"
                         role="group"
                         aria-label="Construction grid"
                       >
@@ -2863,7 +2889,7 @@ export function LogoStudioView({
                             type="button"
                             onClick={() => commitDoc({ ...doc, grid: g.id })}
                             aria-pressed={doc.grid === g.id}
-                            className={`t-press min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
+                            className={`t-press min-w-0 min-h-[44px] rounded-sm text-xs font-medium transition-colors ${
                               doc.grid === g.id
                                 ? 'bg-neutral-900 text-neutral-50'
                                 : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
@@ -2874,7 +2900,7 @@ export function LogoStudioView({
                         ))}
                       </div>
 
-                      <div className="space-y-1">
+                      <div className="space-y-1 min-w-0">
                         <label htmlFor="grid-density" className="block text-xs font-medium text-neutral-600">
                           Density: {doc.gridSteps}×{doc.gridSteps}
                         </label>
@@ -2888,11 +2914,11 @@ export function LogoStudioView({
                           onPointerDown={beginSliderGesture}
                           onPointerUp={endSliderGesture}
                           onChange={(e) => setLiveDoc({ ...doc, gridSteps: Number(e.target.value) })}
-                          className="w-full"
+                          className="w-full min-w-0 min-h-[44px]"
                         />
                       </div>
 
-                      <label className="inline-flex items-center gap-2.5 min-h-[40px] text-xs font-medium text-neutral-700 cursor-pointer">
+                      <label className="inline-flex items-center gap-2.5 min-h-[44px] text-xs font-medium text-neutral-700 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={showSafeZone}
@@ -2904,13 +2930,13 @@ export function LogoStudioView({
                     </div>
 
                     {/* Global Mirror (All) */}
-                    <div className="space-y-2 pt-3 border-t border-neutral-200">
+                    <div className="space-y-2 pt-3 border-t border-neutral-200 min-w-0">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-700">
                         <SymmetryIcon className="w-3.5 h-3.5 text-neutral-500" />
                         <span>Global Mirror (All)</span>
                       </span>
                       <div
-                        className="grid grid-cols-4 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5"
+                        className="grid grid-cols-4 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5 min-w-0"
                         role="group"
                         aria-label="Mirror entire canvas"
                       >
@@ -2921,7 +2947,7 @@ export function LogoStudioView({
                             onClick={() => commitDoc({ ...doc, symmetry: s.id })}
                             aria-pressed={doc.symmetry === s.id}
                             title={`Mirror entire canvas: ${s.label}`}
-                            className={`t-press min-h-[40px] rounded-sm text-xs font-medium transition-colors ${
+                            className={`t-press min-w-0 min-h-[44px] rounded-sm text-xs font-medium transition-colors ${
                               doc.symmetry === s.id
                                 ? 'bg-neutral-900 text-neutral-50'
                                 : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
@@ -2934,7 +2960,7 @@ export function LogoStudioView({
                     </div>
 
                     {/* Brand Color */}
-                    <div className="space-y-2 pt-3 border-t border-neutral-200">
+                    <div className="space-y-2 pt-3 border-t border-neutral-200 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-neutral-700">Brand Color</span>
                         <span className="text-[11px] font-mono text-neutral-500">{doc.fgColor}</span>
@@ -2948,7 +2974,7 @@ export function LogoStudioView({
                             title={`${sw.label} (${sw.hex})`}
                             aria-label={`${sw.label} (${sw.hex})`}
                             aria-pressed={doc.fgColor.toLowerCase() === sw.hex.toLowerCase()}
-                            className={`t-press w-10 h-10 rounded-full border-2 flex items-center justify-center transition-transform ${
+                            className={`t-press w-11 h-11 rounded-full border-2 flex items-center justify-center transition-transform ${
                               doc.fgColor.toLowerCase() === sw.hex.toLowerCase()
                                 ? 'border-neutral-900 scale-105'
                                 : 'border-transparent hover:scale-105'
@@ -2962,7 +2988,7 @@ export function LogoStudioView({
                           </button>
                         ))}
                         <label
-                          className="inline-flex items-center gap-1.5 px-2.5 min-h-[40px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 cursor-pointer hover:bg-neutral-50"
+                          className="inline-flex items-center gap-1.5 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 cursor-pointer hover:bg-neutral-50"
                           title="Custom brand color"
                         >
                           <input
@@ -3034,7 +3060,7 @@ export function LogoStudioView({
                                       prev ? { ...prev, opacity: Number(e.target.value) / 100 } : null
                                     )
                                   }
-                                  className="w-full"
+                                  className="w-full min-w-0 min-h-[44px]"
                                 />
                               </div>
                               <div>
@@ -3052,7 +3078,7 @@ export function LogoStudioView({
                                       prev ? { ...prev, scale: Number(e.target.value) / 100 } : null
                                     )
                                   }
-                                  className="w-full"
+                                  className="w-full min-w-0 min-h-[44px]"
                                 />
                               </div>
                               <div>
@@ -3071,10 +3097,10 @@ export function LogoStudioView({
                                       prev ? { ...prev, rotation: Number(e.target.value) } : null
                                     )
                                   }
-                                  className="w-full"
+                                  className="w-full min-w-0 min-h-[44px]"
                                 />
                               </div>
-                              <label className="inline-flex items-center gap-2.5 min-h-[40px] text-xs font-medium text-neutral-700 cursor-pointer">
+                              <label className="inline-flex items-center gap-2.5 min-h-[44px] text-xs font-medium text-neutral-700 cursor-pointer">
                                 <input
                                   type="checkbox"
                                   checked={traceImage.locked}
@@ -3102,7 +3128,7 @@ export function LogoStudioView({
                         type="button"
                         onClick={handleClearCanvas}
                         disabled={doc.shapes.length === 0}
-                        className="t-press inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-600 hover:text-red-700 hover:bg-red-50 hover:border-red-200 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                        className="t-press inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-600 hover:text-red-700 hover:bg-red-50 hover:border-red-200 disabled:opacity-40 disabled:pointer-events-none transition-colors"
                       >
                         <TrashIcon className="w-3.5 h-3.5" />
                         <span>Clear canvas</span>
@@ -3115,9 +3141,9 @@ export function LogoStudioView({
 
             {/* TAB 2: LAYERS */}
             {inspectorTab === 'layers' && (
-              <div className="t-panel-reveal space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
+              <div className="t-panel-reveal space-y-3 min-w-0">
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
                     <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-800">
                       <LayersIcon className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
                       <span>Layers (top &rarr; bottom)</span>
@@ -3132,17 +3158,17 @@ export function LogoStudioView({
                 </div>
 
                 {(selectedShapes.length >= 2 || hasSelectedGroup) && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-neutral-100/90 border border-neutral-200">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-neutral-100/90 border border-neutral-200 min-w-0">
                     <span className="text-xs font-medium text-neutral-700">
                       {selectedShapes.length} selected
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {selectedShapes.length >= 2 && (
                         <button
                           type="button"
                           onClick={groupSelected}
                           title="Group selected layers (Ctrl+G)"
-                          className="t-press px-2.5 min-h-[36px] rounded-sm bg-neutral-900 hover:bg-neutral-800 text-neutral-50 text-xs font-medium transition-colors"
+                          className="t-press px-2.5 min-h-[44px] rounded-sm bg-neutral-900 hover:bg-neutral-800 text-neutral-50 text-xs font-medium transition-colors"
                         >
                           Group (Ctrl+G)
                         </button>
@@ -3152,7 +3178,7 @@ export function LogoStudioView({
                           type="button"
                           onClick={ungroupSelected}
                           title="Ungroup selected layers (Ctrl+Shift+G)"
-                          className="t-press px-2.5 min-h-[36px] rounded-sm border border-neutral-300 bg-surface hover:bg-neutral-50 text-neutral-800 text-xs font-medium transition-colors"
+                          className="t-press px-2.5 min-h-[44px] rounded-sm border border-neutral-300 bg-surface hover:bg-neutral-50 text-neutral-800 text-xs font-medium transition-colors"
                         >
                           Ungroup
                         </button>
@@ -3464,7 +3490,7 @@ export function LogoStudioView({
 
             {/* TAB 3: PREVIEW (5 Live Stress Tests + Clean SVG & Favicon Export) */}
             {inspectorTab === 'preview' && (
-              <div className="t-panel-reveal space-y-5">
+              <div className="t-panel-reveal space-y-5 min-w-0">
                 {/* 1. Silhouette Test */}
                 <div className="space-y-2">
                   <span className="block text-xs font-medium text-neutral-600">1. Silhouette Test (B&amp;W)</span>
@@ -3539,7 +3565,7 @@ export function LogoStudioView({
                       type="button"
                       disabled={!previewFontFamily}
                       onClick={() => setUseFontGenFont((v) => !v)}
-                      className={`t-press px-2.5 min-h-[34px] rounded-sm border text-xs font-medium transition-colors disabled:opacity-45 ${
+                      className={`t-press px-2.5 min-h-[44px] rounded-sm border text-xs font-medium transition-colors disabled:opacity-45 shrink-0 ${
                         useFontGenFont && previewFontFamily
                           ? 'bg-neutral-900 text-neutral-50 border-neutral-900'
                           : 'bg-surface-subtle text-neutral-700 border-neutral-200 hover:bg-neutral-100'
@@ -3589,8 +3615,8 @@ export function LogoStudioView({
                 </div>
 
                 {/* Clean SVG & Favicon Export */}
-                <div className="space-y-3 pt-4 border-t border-neutral-200">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="space-y-3 pt-4 border-t border-neutral-200 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                     <h2 className="text-sm font-bold text-neutral-900 leading-tight tracking-tight">
                       Clean SVG Export
                     </h2>
@@ -3611,7 +3637,7 @@ export function LogoStudioView({
                           type="button"
                           onClick={() => setExportVariant(v.id)}
                           aria-pressed={exportVariant === v.id}
-                          className={`t-press px-2 min-h-[36px] rounded-sm text-xs font-medium transition-colors ${
+                          className={`t-press px-2 min-h-[44px] rounded-sm text-xs font-medium transition-colors ${
                             exportVariant === v.id
                               ? 'bg-neutral-900 text-neutral-50'
                               : 'text-neutral-600 hover:text-neutral-900'
