@@ -1,0 +1,23 @@
+{
+  "id": 6,
+  "name": "BOWL 2 GOAL",
+  "author": "Anonymous",
+  "description": "",
+  "license": "CC0-1.0",
+  "params": {
+    "weight": 670,
+    "width": 1.4,
+    "xHeight": 565,
+    "contrast": 0.37,
+    "squareness": 0,
+    "slant": 6,
+    "spacing": 0.63,
+    "terminal": "flat",
+    "mono": false,
+    "serif": "none",
+    "serifSize": 1,
+    "corner": 0,
+    "wax": 0.32
+  },
+  "createdAt": "2026-12-31T00:20:52.085Z"
+}
