@@ -743,6 +743,15 @@ export function LogoStudioView({
 
   const copiedShapesRef = useRef<LogoShape[]>([]);
   const pasteCountRef = useRef(0);
+  const pasteFallbackTimerRef = useRef<number | null>(null);
+  const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  const flashClipboardNotice = useCallback((msg: string) => {
+    setClipboardNotice(msg);
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setClipboardNotice(null), 1800);
+  }, []);
 
   const cloneShapesWithOffset = useCallback((source: LogoShape[], offset: number): LogoShape[] => {
     const groupMap = new Map<string, string>();
@@ -795,14 +804,22 @@ export function LogoStudioView({
       ...(s.points ? { points: s.points.map(([px, py]): [number, number] => [px, py]) } : {}),
     }));
     pasteCountRef.current = 0;
-  }, [selectedShapes]);
+    flashClipboardNotice(
+      `Copied ${selectedShapes.length} ${selectedShapes.length === 1 ? 'layer' : 'layers'} · Ctrl+V to paste`
+    );
+  }, [flashClipboardNotice, selectedShapes]);
 
   const cutSelected = useCallback(() => {
     if (selectedShapes.length === 0) return;
-    copySelected();
+    const count = selectedShapes.length;
+    copiedShapesRef.current = selectedShapes.map((s) => ({
+      ...s,
+      ...(s.points ? { points: s.points.map(([px, py]): [number, number] => [px, py]) } : {}),
+    }));
     pasteCountRef.current = -1;
     deleteShapes(selectedIds);
-  }, [copySelected, deleteShapes, selectedIds, selectedShapes.length]);
+    flashClipboardNotice(`Cut ${count} ${count === 1 ? 'layer' : 'layers'} · Ctrl+V to paste`);
+  }, [deleteShapes, flashClipboardNotice, selectedIds, selectedShapes]);
 
   const pasteCopiedShapes = useCallback(() => {
     const src = copiedShapesRef.current;
@@ -813,8 +830,9 @@ export function LogoStudioView({
     const copies = cloneShapesWithOffset(src, offset);
     commitDoc({ ...doc, shapes: [...doc.shapes, ...copies] });
     setSelectedIds(copies.map((c) => c.id));
+    flashClipboardNotice(`Pasted ${copies.length} ${copies.length === 1 ? 'layer' : 'layers'}`);
     return true;
-  }, [cloneShapesWithOffset, commitDoc, doc]);
+  }, [cloneShapesWithOffset, commitDoc, doc, flashClipboardNotice]);
 
   // Tool & Operation switching
   const selectTool = useCallback((next: ToolId) => {
@@ -918,6 +936,14 @@ export function LogoStudioView({
           return;
         }
       }
+      if (mod && key === 'v' && copiedShapesRef.current.length > 0) {
+        if (pasteFallbackTimerRef.current) window.clearTimeout(pasteFallbackTimerRef.current);
+        pasteFallbackTimerRef.current = window.setTimeout(() => {
+          pasteFallbackTimerRef.current = null;
+          pasteCopiedShapes();
+        }, 30);
+        return;
+      }
       if (mod && key === 'd' && selectedShapes.length > 0) {
         e.preventDefault();
         duplicateSelected();
@@ -962,6 +988,10 @@ export function LogoStudioView({
     };
 
     const onPaste = (e: ClipboardEvent) => {
+      if (pasteFallbackTimerRef.current) {
+        window.clearTimeout(pasteFallbackTimerRef.current);
+        pasteFallbackTimerRef.current = null;
+      }
       const target = e.target as HTMLElement | null;
       const isEditing =
         target &&
@@ -994,6 +1024,10 @@ export function LogoStudioView({
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('paste', onPaste);
+      if (pasteFallbackTimerRef.current) {
+        window.clearTimeout(pasteFallbackTimerRef.current);
+        pasteFallbackTimerRef.current = null;
+      }
     };
   }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected]);
 
@@ -1952,10 +1986,10 @@ export function LogoStudioView({
       </header>
 
       {/* MAIN WORKSPACE — Zone 2 (Dominant Canvas ~68%) + Zone 3 (Tabbed Inspector ~32%) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
       {/* ZONE 2 — Dominant Canvas + Floating Bottom Tool Pill */}
       <section
-        className="lg:col-span-8 min-w-0 relative bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 p-3 sm:p-4"
+        className="lg:col-span-8 xl:col-span-9 min-w-0 relative bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 p-4 sm:p-5"
         aria-label="Logo Studio Canvas"
       >
         {/* Interactive SVG Canvas */}
@@ -1977,7 +2011,7 @@ export function LogoStudioView({
             onPointerUp={handleCanvasPointerUp}
             onPointerLeave={() => setHoverSnap(null)}
             onDoubleClick={handleCanvasDoubleClick}
-            className={`block aspect-square w-full max-h-[72svh] mx-auto select-none touch-none ${
+            className={`block aspect-square w-full max-h-[calc(100svh-230px)] min-h-[420px] mx-auto select-none touch-none ${
               tool === 'select' ? 'cursor-default' : 'cursor-crosshair'
             }`}
             role="application"
@@ -2367,6 +2401,18 @@ export function LogoStudioView({
             )}
           </svg>
 
+          {/* Floating Top-Center Clipboard Feedback Pill */}
+          {clipboardNotice && draftLine.length === 0 && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="t-panel-reveal pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-neutral-900/90 backdrop-blur-sm text-neutral-50 text-xs font-medium shadow-elevation-2"
+            >
+              <CheckIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="whitespace-nowrap">{clipboardNotice}</span>
+            </div>
+          )}
+
           {/* Floating Top-Center Grid Path Helper Pill */}
           {draftLine.length > 0 && (
             <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-neutral-900/90 backdrop-blur-sm text-neutral-50 text-xs shadow-elevation-2">
@@ -2423,6 +2469,15 @@ export function LogoStudioView({
               >
                 {t.icon}
                 <span className="hidden sm:inline">{t.label}</span>
+                <kbd
+                  className={`hidden md:inline-block text-[10px] font-mono px-1 py-0.5 rounded leading-none ${
+                    tool === t.id
+                      ? 'bg-neutral-800 text-neutral-300'
+                      : 'bg-neutral-100 text-neutral-500 border border-neutral-200'
+                  }`}
+                >
+                  {t.shortcut}
+                </kbd>
               </button>
             ))}
 
@@ -2453,7 +2508,7 @@ export function LogoStudioView({
       </section>
 
       {/* ZONE 3 — ONE Clean Right-Side Tabbed Inspector */}
-      <aside className="lg:col-span-4 min-w-0 lg:sticky lg:top-20" aria-label="Logo Inspector">
+      <aside className="lg:col-span-4 xl:col-span-3 min-w-0 lg:sticky lg:top-20" aria-label="Logo Inspector">
         <div className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 overflow-hidden">
           {/* 3 Crisp Inspector Tabs */}
           <div

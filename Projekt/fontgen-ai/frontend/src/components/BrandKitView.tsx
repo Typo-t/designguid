@@ -688,7 +688,7 @@ export function BrandKitView({
 
   return (
     <div className="t-panel-reveal min-w-0">
-      <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[390px_1fr] xl:grid-cols-[430px_1fr] gap-6 lg:gap-8 items-start">
         {/* LEFT COLUMN — ONE Tabbed Builder Card */}
         <section
           className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 overflow-hidden flex flex-col min-w-0"

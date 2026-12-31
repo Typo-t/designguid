@@ -511,7 +511,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
 
       <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-sm border-b border-neutral-200">
-        <div className="max-w-[var(--content-max)] mx-auto px-[var(--gutter-inline)] py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <button
             type="button"
             onClick={() => switchView('knowledge')}
@@ -544,46 +544,56 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
               type="button"
               onClick={() => switchView('knowledge')}
               aria-current={view === 'knowledge' ? 'page' : undefined}
+              title="Knowledge Map (1)"
               className={navTabClass('knowledge')}
             >
               <MindmapIcon className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">Knowledge</span>
+              <kbd className={`hidden xl:inline-block text-[10px] font-mono px-1 py-0.5 rounded leading-none ${view === 'knowledge' ? 'bg-neutral-800 text-neutral-300' : 'bg-surface text-neutral-500 border border-neutral-200'}`}>1</kbd>
             </button>
             <button
               type="button"
               onClick={() => switchView('studio')}
               aria-current={view === 'studio' ? 'page' : undefined}
+              title="Font Studio (2)"
               className={navTabClass('studio')}
             >
               <TypeStudioIcon className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">Fonts</span>
+              <kbd className={`hidden xl:inline-block text-[10px] font-mono px-1 py-0.5 rounded leading-none ${view === 'studio' ? 'bg-neutral-800 text-neutral-300' : 'bg-surface text-neutral-500 border border-neutral-200'}`}>2</kbd>
             </button>
             <button
               type="button"
               onClick={() => switchView('logo')}
               aria-current={view === 'logo' ? 'page' : undefined}
+              title="Logo Studio (3)"
               className={navTabClass('logo')}
             >
               <LogoStudioIcon className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">Logo</span>
+              <kbd className={`hidden xl:inline-block text-[10px] font-mono px-1 py-0.5 rounded leading-none ${view === 'logo' ? 'bg-neutral-800 text-neutral-300' : 'bg-surface text-neutral-500 border border-neutral-200'}`}>3</kbd>
             </button>
             <button
               type="button"
               onClick={() => switchView('brand')}
               aria-current={view === 'brand' ? 'page' : undefined}
+              title="Brand Kit (4)"
               className={navTabClass('brand')}
             >
               <BrandKitIcon className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">Brand Kit</span>
+              <kbd className={`hidden xl:inline-block text-[10px] font-mono px-1 py-0.5 rounded leading-none ${view === 'brand' ? 'bg-neutral-800 text-neutral-300' : 'bg-surface text-neutral-500 border border-neutral-200'}`}>4</kbd>
             </button>
             <button
               type="button"
               onClick={() => switchView('library')}
               aria-current={view === 'library' ? 'page' : undefined}
+              title="Library (5)"
               className={navTabClass('library')}
             >
               <LibraryIcon className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">Library</span>
+              <kbd className={`hidden xl:inline-block text-[10px] font-mono px-1 py-0.5 rounded leading-none ${view === 'library' ? 'bg-neutral-800 text-neutral-300' : 'bg-surface text-neutral-500 border border-neutral-200'}`}>5</kbd>
             </button>
           </nav>
 
@@ -759,7 +769,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       </header>
 
       {view === 'knowledge' && (
-        <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6">
+        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5">
           <KnowledgeMapView
             onOpenStudio={() => switchView('studio')}
             ai={apiKey ? { apiKey, provider: apiType, model: model || DEFAULT_MODELS[apiType] } : null}
@@ -769,7 +779,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       )}
 
       {view === 'logo' && (
-        <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6">
+        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5">
           <LogoStudioView
             brandName={familyName}
             previewFontFamily={rendered ? 'FontGenPreview' : undefined}
@@ -817,7 +827,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       )}
 
       {view === 'brand' && (
-        <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6">
+        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
           <BrandKitView
             activeLogoDoc={logoDoc}
             activeFontName={familyName}
@@ -846,7 +856,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       )}
 
       {view === 'library' && (
-        <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6">
+        <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <LibraryView
             onOpen={openFromLibrary}
             onOpenLogo={(saved) => {
@@ -913,7 +923,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       )}
 
       {view === 'studio' && (
-        <main className="flex-1 max-w-[var(--content-max)] w-full mx-auto px-[var(--gutter-inline)] py-6 pb-28 lg:pb-8 grid grid-cols-1 lg:grid-cols-[1.618fr_1fr] gap-6 items-start">
+        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-28 lg:pb-8 grid grid-cols-1 lg:grid-cols-[1.55fr_1fr] gap-6 lg:gap-8 items-start">
           {returnToBrandKit === 'studio' && (
             <div className="lg:col-span-2 min-w-0 bg-primary-50 border border-primary-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
               <span className="text-sm font-medium text-primary-900">
@@ -946,6 +956,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                 >
                   <UndoIcon className="w-4 h-4 shrink-0" />
                   <span>Undo</span>
+                  <kbd className="hidden sm:inline-block text-[10px] font-mono px-1 py-0.5 rounded bg-neutral-100 border border-neutral-200 text-neutral-500 leading-none">⌘Z</kbd>
                 </button>
                 <button
                   type="button"
@@ -957,6 +968,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                 >
                   <RedoIcon className="w-4 h-4 shrink-0" />
                   <span>Redo</span>
+                  <kbd className="hidden sm:inline-block text-[10px] font-mono px-1 py-0.5 rounded bg-neutral-100 border border-neutral-200 text-neutral-500 leading-none">⇧⌘Z</kbd>
                 </button>
               </div>
               <span

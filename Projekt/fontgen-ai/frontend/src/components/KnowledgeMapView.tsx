@@ -127,8 +127,8 @@ const COL_GAP_2 = 104;
 const DOC_GAP_Y = 14;
 const CAT_GAP_Y = 18;
 const CANVAS_PAD = 44;
-const MIN_SCALE = 0.55;
-const MAX_SCALE = 1.5;
+const MIN_SCALE = 0.4;
+const MAX_SCALE = 1.8;
 
 async function copyToClipboard(text: string): Promise<boolean> {
   try {
@@ -549,6 +549,7 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
   const aiInputRef = useRef<HTMLInputElement | null>(null);
   const [transform, setTransform] = useState({ x: 16, y: 16, scale: 0.92 });
   const [dragging, setDragging] = useState(false);
+  const [animateCamera, setAnimateCamera] = useState(false);
   const dragOrigin = useRef<{ pointerId: number; startX: number; startY: number; origX: number; origY: number } | null>(
     null
   );
@@ -719,19 +720,88 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
-      const scaleX = (rect.width - 24) / targetLayout.width;
-      const scaleY = (rect.height - 24) / targetLayout.height;
+      const scaleX = (rect.width - 36) / targetLayout.width;
+      const scaleY = (rect.height - 36) / targetLayout.height;
       const nextScale = Math.min(1.0, Math.max(MIN_SCALE, Math.min(scaleX, scaleY)));
 
       const scaledW = targetLayout.width * nextScale;
       const scaledH = targetLayout.height * nextScale;
-      const nextX = scaledW < rect.width ? Math.round((rect.width - scaledW) / 2) : 12;
-      const nextY = scaledH < rect.height ? Math.round((rect.height - scaledH) / 2) : 12;
+      const nextX = scaledW < rect.width ? Math.round((rect.width - scaledW) / 2) : 18;
+      const nextY = scaledH < rect.height ? Math.round((rect.height - scaledH) / 2) : 18;
 
+      setAnimateCamera(true);
       setTransform({ x: nextX, y: nextY, scale: Number(nextScale.toFixed(3)) });
     },
     [layout]
   );
+
+  const focusOnBox = useCallback(
+    (
+      minX: number,
+      minY: number,
+      maxX: number,
+      maxY: number,
+      opts?: { maxScale?: number; anchorXRatio?: number; pad?: number }
+    ) => {
+      const el = viewportRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const pad = opts?.pad ?? 56;
+      const maxS = opts?.maxScale ?? 1.05;
+      const anchorX = opts?.anchorXRatio ?? 0.5;
+      const boxW = Math.max(1, maxX - minX);
+      const boxH = Math.max(1, maxY - minY);
+      const availW = Math.max(160, rect.width - pad * 2);
+      const availH = Math.max(160, rect.height - pad * 2);
+      const nextScale = Math.min(maxS, Math.max(MIN_SCALE, Math.min(availW / boxW, availH / boxH)));
+
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      const nextX = Math.round(rect.width * anchorX - cx * nextScale);
+      const nextY = Math.round(rect.height * 0.5 - cy * nextScale);
+
+      setAnimateCamera(true);
+      setTransform({ x: nextX, y: nextY, scale: Number(nextScale.toFixed(3)) });
+    },
+    []
+  );
+
+  // Wheel scroll to pan & Ctrl/Pinch+Wheel to zoom toward cursor
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || displayMode !== 'mindmap') return;
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      setAnimateCamera(false);
+      if (e.ctrlKey || e.metaKey) {
+        const rect = el.getBoundingClientRect();
+        const cursorX = e.clientX - rect.left;
+        const cursorY = e.clientY - rect.top;
+        const factor = Math.exp(-e.deltaY * 0.0025);
+        setTransform((prev) => {
+          const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number((prev.scale * factor).toFixed(3))));
+          const ratio = nextScale / prev.scale;
+          return {
+            x: cursorX - (cursorX - prev.x) * ratio,
+            y: cursorY - (cursorY - prev.y) * ratio,
+            scale: nextScale,
+          };
+        });
+      } else {
+        setTransform((prev) => ({
+          ...prev,
+          x: prev.x - e.deltaX,
+          y: prev.y - e.deltaY,
+        }));
+      }
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [displayMode, data]);
 
   // Auto-fit once when index arrives and mindmap is visible
   useEffect(() => {
@@ -742,15 +812,35 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
   }, [data, displayMode, fitToViewport, layout]);
 
   const toggleCategory = (catId: string) => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(catId)) {
-        next.delete(catId);
-      } else {
-        next.add(catId);
+    const willExpand = !effectiveExpanded.has(catId);
+    const nextExpanded = new Set(expandedIds);
+    if (nextExpanded.has(catId)) {
+      nextExpanded.delete(catId);
+    } else {
+      nextExpanded.add(catId);
+    }
+    setExpandedIds(nextExpanded);
+
+    if (displayMode === 'mindmap') {
+      const nextLayout = computeMindmapLayout(filteredCategories, nextExpanded);
+      const targetCat = nextLayout.categories.find((c) => c.category.id === catId);
+      if (targetCat) {
+        requestAnimationFrame(() => {
+          if (willExpand && targetCat.docs.length > 0) {
+            const minX = targetCat.x;
+            const maxX = targetCat.docs[0].x + DOC_W;
+            const minY = Math.min(targetCat.y, ...targetCat.docs.map((d) => d.y));
+            const maxY = Math.max(targetCat.y + CAT_H, ...targetCat.docs.map((d) => d.y + DOC_H));
+            focusOnBox(minX, minY, maxX, maxY, { maxScale: 1.02, pad: 48 });
+          } else {
+            focusOnBox(targetCat.x, targetCat.y, targetCat.x + CAT_W, targetCat.y + CAT_H, {
+              maxScale: 0.95,
+              pad: 64,
+            });
+          }
+        });
       }
-      return next;
-    });
+    }
   };
 
   const expandAll = () => {
@@ -763,6 +853,7 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
   };
 
   const zoomBy = (delta: number) => {
+    setAnimateCamera(true);
     setTransform((prev) => {
       const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number((prev.scale + delta).toFixed(2))));
       return { ...prev, scale: nextScale };
@@ -819,6 +910,7 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
       origX: transform.x,
       origY: transform.y,
     };
+    setAnimateCamera(false);
     setDragging(true);
   };
 
@@ -1328,7 +1420,7 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
             onPointerCancel={handleCanvasPointerUp}
-            className={`relative w-full min-h-[560px] h-[75svh] overflow-hidden select-none touch-none ${
+            className={`relative w-full min-h-[580px] h-[calc(100svh-164px)] overflow-hidden select-none touch-none ${
               dragging ? 'cursor-grabbing' : 'cursor-grab'
             }`}
             style={{
@@ -1344,6 +1436,7 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
                 transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
                 transformOrigin: '0 0',
                 willChange: 'transform',
+                transition: animateCamera ? 'transform 320ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1))' : 'none',
               }}
               className="relative"
             >
@@ -1550,6 +1643,7 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
                           <button
                             type="button"
                             onClick={() => {
+                              focusOnBox(x, y, x + DOC_W, y + DOC_H, { maxScale: 1.08, anchorXRatio: 0.36, pad: 48 });
                               setFocusedSectionId(null);
                               setSelected({ category, doc });
                             }}
