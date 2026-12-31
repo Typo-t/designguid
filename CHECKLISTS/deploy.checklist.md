@@ -76,4 +76,4 @@ git push -f origin main
 
 ---
 
-**Detailinformationen:** [WORKFLOW_DEPLOYMENT.md](../GUIDES/WORKFLOW_DEPLOYMENT.md)
+**Detailinformationen:** [deployment.md](../GUIDES/03_EXECUTION/technical/deployment.md)

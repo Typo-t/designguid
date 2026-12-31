@@ -100,4 +100,4 @@ ffmpeg -i input.mov -vcodec libx264 -b:v 1500k -s 1920x1080 -r 24 output.mp4
 
 ---
 
-**Detailinformationen:** [WORKFLOW_ASSETS.md](../GUIDES/WORKFLOW_ASSETS.md)
+**Detailinformationen:** [components.md](../GUIDES/03_EXECUTION/components.md)

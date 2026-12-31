@@ -43,6 +43,7 @@
         "GUIDES/03_EXECUTION/technical/dsgvo_best_practices.md",
         "GUIDES/03_EXECUTION/technical/security.md",
         "GUIDES/03_EXECUTION/technical/qa_testing.md",
+        "GUIDES/03_EXECUTION/technical/usability_testing.md",
         "GUIDES/03_EXECUTION/technical/deployment.md",
         "GUIDES/03_EXECUTION/technical/forms.md",
         "GUIDES/03_EXECUTION/technical/automation.md"
@@ -174,6 +175,8 @@
     "security":            "GUIDES/03_EXECUTION/technical/security.md",
     "csp":                 "GUIDES/03_EXECUTION/technical/security.md",
     "qa":                  "GUIDES/03_EXECUTION/technical/qa_testing.md",
+    "usability-testing":   "GUIDES/03_EXECUTION/technical/usability_testing.md",
+    "user-testing":        "GUIDES/03_EXECUTION/technical/usability_testing.md",
     "content":             "GUIDES/03_EXECUTION/tone_of_voice.md",
     "copy":                "GUIDES/03_EXECUTION/tone_of_voice.md",
     "tone":                "GUIDES/03_EXECUTION/tone_of_voice.md",

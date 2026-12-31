@@ -89,6 +89,7 @@
 | GDPR technical best practices (consent, self-hosting, embeds) | `GUIDES/03_EXECUTION/technical/dsgvo_best_practices.md` |
 | CSP, Security Headers & sanitization | `GUIDES/03_EXECUTION/technical/security.md` |
 | QA, Testing, contrast & Lighthouse | `GUIDES/03_EXECUTION/technical/qa_testing.md` |
+| Usability Testing (5-User Test) & Post-Launch Review | `GUIDES/03_EXECUTION/technical/usability_testing.md` |
 | Deployment & Git conventions | `GUIDES/03_EXECUTION/technical/deployment.md` |
 | Form submit & Spam protection | `GUIDES/03_EXECUTION/technical/forms.md` |
 | Automation & agent loops | `GUIDES/03_EXECUTION/technical/automation.md` |

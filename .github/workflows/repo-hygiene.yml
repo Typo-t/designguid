@@ -1,0 +1,26 @@
+name: Repo Hygiene Check
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run repo hygiene checks
+        run: node scripts/check-repo-hygiene.mjs
+
+      - name: Verify Knowledge Mindmap indexer
+        working-directory: ./Projekt/fontgen-ai/frontend
+        run: node scripts/build-knowledge-index.mjs

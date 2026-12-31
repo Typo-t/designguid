@@ -98,4 +98,4 @@ Regel: `GUIDES/03_EXECUTION/components.md` §9. Prüfen bei 320 / 360 / 390 / 76
 
 ---
 
-**Detailinformationen:** [WORKFLOW_NAVIGATION.md](../GUIDES/WORKFLOW_NAVIGATION.md)
+**Detailinformationen:** [layouting.md](../GUIDES/03_EXECUTION/layouting.md)
