@@ -3439,7 +3439,7 @@ export function LogoStudioView({
             </div>
           )}
           {tool === 'pen' && (
-            <div className="absolute left-6 top-6 inline-flex p-1 rounded-md bg-surface/95 border border-neutral-200 shadow-elevation-2 gap-1" role="group" aria-label="Pen mode">
+            <div className="absolute left-6 top-6 lg:left-[4.75rem] lg:top-3 inline-flex p-1 rounded-md bg-surface/95 border border-neutral-200 shadow-elevation-2 gap-1" role="group" aria-label="Pen mode">
               {(['fill', 'erase'] as const).map((m) => (
                 <button
                   key={m}
@@ -3502,9 +3502,9 @@ export function LogoStudioView({
           )}
 
         {/* Floating Bottom-Center Tool Pill (Excalidraw style) */}
-        <div className="flex justify-center px-2 py-2 min-w-0 lg:pointer-events-none lg:absolute lg:left-6 lg:top-20 lg:bottom-3 lg:z-30 lg:block lg:p-0 lg:w-auto">
+        <div className="flex justify-center px-2 py-2 min-w-0 lg:pointer-events-none lg:absolute lg:left-6 lg:top-3 lg:bottom-[4.5rem] lg:z-30 lg:block lg:p-0 lg:w-auto">
           <div
-            className="pointer-events-auto inline-flex flex-nowrap lg:flex-col items-center justify-start sm:justify-center gap-1 p-1.5 max-w-full lg:max-h-full overflow-x-auto lg:overflow-x-visible lg:overflow-y-auto no-scrollbar rounded-full lg:rounded-2xl bg-surface/95 backdrop-blur-sm border border-neutral-200 shadow-elevation-3"
+            className="pointer-events-auto inline-flex flex-nowrap lg:flex-col items-center justify-start sm:justify-center gap-1 lg:gap-0.5 p-1.5 lg:p-1 max-w-full lg:max-h-full overflow-x-auto lg:overflow-x-visible lg:overflow-y-auto no-scrollbar rounded-full lg:rounded-2xl bg-surface/95 backdrop-blur-sm border border-neutral-200 shadow-elevation-3"
             role="toolbar"
             aria-label="Drawing tools and history"
           >
@@ -3535,8 +3535,9 @@ export function LogoStudioView({
               </button>
             ))}
 
-            <span className="w-px h-6 lg:w-6 lg:h-px bg-neutral-200 mx-0.5 lg:mx-0 lg:my-0.5 shrink-0" aria-hidden="true" />
+            <span className="w-px h-6 bg-neutral-200 mx-0.5 shrink-0 lg:hidden" aria-hidden="true" />
 
+            <div className="contents lg:hidden">
             <button
               type="button"
               onClick={undo}
@@ -3557,7 +3558,30 @@ export function LogoStudioView({
             >
               <RedoIcon className="w-4 h-4" />
             </button>
+            </div>
           </div>
+        </div>
+        <div className="hidden lg:flex absolute left-6 bottom-3 z-30 items-center gap-1 p-1.5 rounded-full bg-surface/95 backdrop-blur-sm border border-neutral-200 shadow-elevation-3" role="toolbar" aria-label="History">
+          <button
+            type="button"
+            onClick={undo}
+            disabled={history.past.length === 0}
+            title="Undo (Ctrl+Z)"
+            aria-label="Undo"
+            className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] shrink-0 rounded-full text-neutral-700 hover:bg-neutral-100 disabled:opacity-35 disabled:pointer-events-none transition-colors"
+          >
+            <UndoIcon className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={redo}
+            disabled={history.future.length === 0}
+            title="Redo (Ctrl+Y)"
+            aria-label="Redo"
+            className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] shrink-0 rounded-full text-neutral-700 hover:bg-neutral-100 disabled:opacity-35 disabled:pointer-events-none transition-colors"
+          >
+            <RedoIcon className="w-4 h-4" />
+          </button>
         </div>
 
           {/* Empty-canvas hint */}
