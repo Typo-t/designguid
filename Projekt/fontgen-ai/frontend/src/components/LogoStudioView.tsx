@@ -947,6 +947,7 @@ export function LogoStudioView({
     setDrawDraft(null);
     setGuideDraft(null);
     setPenHover(null);
+    setPenMode('fill');
     guideGesture.current = null;
     // the construction controls live in the canvas settings, which show when no layer is selected
     if (next === 'guide-circle' || next === 'guide-line' || next === 'pen') setSelectedIds([]);
@@ -1657,8 +1658,11 @@ export function LogoStudioView({
     if (!guides || guideCount(guides) === 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const key = conditionKey(conditionsAt(guides, x, y));
-    guideGesture.current = { type: 'pen', mode: e.altKey || penMode === 'erase' ? 'erase' : 'paint', painted: new Set(), snapshot: doc, doc };
-    void key;
+    // Fill mode toggles like before: a click on an unfilled region fills it, a click on a region filled the same way erases it
+    const existing = (doc.fills ?? []).find((f) => conditionKey(f.cond) === key);
+    const wanted: 'add' | 'cut' = opMode === 'cut' ? 'cut' : 'add';
+    const mode = e.altKey || penMode === 'erase' ? 'erase' : existing && existing.op === wanted ? 'erase' : 'paint';
+    guideGesture.current = { type: 'pen', mode, painted: new Set(), snapshot: doc, doc };
     penApply(x, y);
   };
 
@@ -2768,8 +2772,8 @@ export function LogoStudioView({
             {tool === 'pen' && penHover && penHover.d && (penMode === 'fill' || penHover.filled) && (
               <path
                 d={penHover.d}
-                fill={penMode === 'erase' ? 'rgba(220,38,38,0.28)' : 'rgba(37,99,235,0.3)'}
-                stroke={penMode === 'erase' ? '#dc2626' : '#2563eb'}
+                fill={penMode === 'erase' || penHover.filled ? 'rgba(220,38,38,0.28)' : 'rgba(37,99,235,0.3)'}
+                stroke={penMode === 'erase' || penHover.filled ? '#dc2626' : '#2563eb'}
                 strokeWidth={2}
                 fillRule="evenodd"
                 className="pointer-events-none"
@@ -3104,7 +3108,7 @@ export function LogoStudioView({
               {tool === 'pen' &&
                 (guideCount(doc.guides) === 0
                   ? 'Fill pen: draw guide circles or lines first (G / H), then fill the regions between them.'
-                  : `Fill pen (${penMode === 'erase' ? 'Erase' : opMode === 'cut' ? 'Cut' : 'Fill'}): click a region to ${penMode === 'erase' ? 'erase its fill' : opMode === 'cut' ? 'cut it out' : 'fill it'}, drag to paint more. Alt+click erases, Ctrl/Cmd+drag moves guides.`)}
+                  : `Fill pen (${penMode === 'erase' ? 'Erase' : opMode === 'cut' ? 'Cut' : 'Fill'}): click a region to ${penMode === 'erase' ? 'erase its fill' : opMode === 'cut' ? 'cut it out' : 'fill it'}, drag to paint more. Blue = will be filled, red = already filled, click erases it. Alt+click erases, Ctrl/Cmd+drag moves guides.`)}
             </div>
           )}
 
