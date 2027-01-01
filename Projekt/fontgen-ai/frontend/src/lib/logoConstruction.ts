@@ -25,6 +25,7 @@ export interface GuideCircle {
   /** Stacking position in the layer list (see LogoFill.after); has no effect on the result. */
   after?: string | null;
   hidden?: boolean;
+  groupId?: string;
 }
 
 export interface GuideLine {
@@ -35,6 +36,7 @@ export interface GuideLine {
   y2: number;
   after?: string | null;
   hidden?: boolean;
+  groupId?: string;
 }
 
 export interface LogoGuides {
@@ -55,6 +57,7 @@ export interface LogoFill {
   seed: [number, number];
   /** Stacking: the fill is applied right after the shape with this id; null = before all shapes; undefined = after all shapes. */
   after?: string | null;
+  groupId?: string;
 }
 
 export const MAX_GUIDES = 60;
@@ -80,6 +83,7 @@ export function sanitizeGuides(raw: unknown): LogoGuides | undefined {
       if (o.after === null) gc.after = null;
       else if (typeof o.after === 'string') gc.after = o.after.slice(0, 60);
       if (o.hidden === true) gc.hidden = true;
+      if (typeof o.groupId === 'string') gc.groupId = o.groupId.slice(0, 60);
       circles.push(gc);
     }
   }
@@ -92,6 +96,7 @@ export function sanitizeGuides(raw: unknown): LogoGuides | undefined {
       if (o.after === null) gl.after = null;
       else if (typeof o.after === 'string') gl.after = o.after.slice(0, 60);
       if (o.hidden === true) gl.hidden = true;
+      if (typeof o.groupId === 'string') gl.groupId = o.groupId.slice(0, 60);
       lines.push(gl);
     }
   }
@@ -112,6 +117,7 @@ export function sanitizeFills(raw: unknown): LogoFill[] | undefined {
     const fill: LogoFill = { id: o.id.slice(0, 40), op: o.op === 'cut' ? 'cut' : 'add', cond, seed: [num(o.seed[0]), num(o.seed[1])] };
     if (o.after === null) fill.after = null;
     else if (typeof o.after === 'string') fill.after = o.after.slice(0, 60);
+    if (typeof o.groupId === 'string') fill.groupId = o.groupId.slice(0, 60);
     out.push(fill);
   }
   return out.length ? out : undefined;

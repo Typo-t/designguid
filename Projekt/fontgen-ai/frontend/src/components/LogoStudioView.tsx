@@ -32,6 +32,20 @@ import {
 } from '../lib/logoEngine';
 import { applyStack, buildStack, moveTokens } from '../lib/logoStack';
 import {
+  AlignMode,
+  Sel,
+  alignSelection,
+  centerOnCanvas,
+  distributeSelection,
+  expandGroups,
+  flipSelection,
+  groupItems,
+  mirrorCopySelection,
+  moveItems,
+  selCount,
+  ungroupItems,
+} from '../lib/logoSelection';
+import {
   MAX_GUIDES,
   GuideCircle,
   GuideLine,
@@ -118,7 +132,7 @@ type ResizeHandle = 'nw' | 'ne' | 'se' | 'sw';
 type GuideGesture =
   | { type: 'new-circle'; cx: number; cy: number }   // (cx, cy) = the corner where the drag started (the centre with Alt)
   | { type: 'new-line'; x1: number; y1: number }
-  | { type: 'edit'; doc: LogoDoc; snapshot: LogoDoc; moved: boolean; apply: (rawX: number, rawY: number, mods: { alt: boolean; shift: boolean }) => LogoGuides }
+  | { type: 'edit'; doc: LogoDoc; snapshot: LogoDoc; moved: boolean; apply: (rawX: number, rawY: number, mods: { alt: boolean; shift: boolean }) => LogoGuides; delta?: () => [number, number]; carry?: string[] }
   | { type: 'pen'; mode: 'paint' | 'erase'; painted: Set<string>; snapshot: LogoDoc; doc: LogoDoc };
 
 type GuideDraft =
@@ -159,6 +173,7 @@ type DragInteraction =
       snapshotDoc: LogoDoc;
       moved: boolean;
       narrowOnClickId?: string;
+      guideIds?: string[];
     }
   | {
       type: 'resize-shape';
@@ -294,6 +309,33 @@ function cloneDoc(doc: LogoDoc): LogoDoc {
       ...(s.points ? { points: s.points.map(([px, py]): [number, number] => [px, py]) } : {}),
     })),
   };
+}
+
+type ArrangeIcon = 'left' | 'centerH' | 'right' | 'top' | 'middleV' | 'bottom' | 'distH' | 'distV' | 'center' | 'flipH' | 'flipV' | 'mirrorH' | 'mirrorV' | 'group' | 'ungroup';
+function ArrangeGlyph({ name }: { name: ArrangeIcon }) {
+  const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  const paths: Record<ArrangeIcon, JSX.Element> = {
+    left: <><path d="M4 3v18" /><rect x="7" y="6" width="13" height="4" /><rect x="7" y="14" width="8" height="4" /></>,
+    centerH: <><path d="M12 3v18" /><rect x="5" y="6" width="14" height="4" /><rect x="8" y="14" width="8" height="4" /></>,
+    right: <><path d="M20 3v18" /><rect x="4" y="6" width="13" height="4" /><rect x="9" y="14" width="8" height="4" /></>,
+    top: <><path d="M3 4h18" /><rect x="6" y="7" width="4" height="13" /><rect x="14" y="7" width="4" height="8" /></>,
+    middleV: <><path d="M3 12h18" /><rect x="6" y="5" width="4" height="14" /><rect x="14" y="8" width="4" height="8" /></>,
+    bottom: <><path d="M3 20h18" /><rect x="6" y="4" width="4" height="13" /><rect x="14" y="9" width="4" height="8" /></>,
+    distH: <><path d="M4 3v18M20 3v18" /><rect x="9" y="7" width="6" height="10" /></>,
+    distV: <><path d="M3 4h18M3 20h18" /><rect x="7" y="9" width="10" height="6" /></>,
+    center: <><circle cx="12" cy="12" r="3" /><path d="M12 3v4M12 17v4M3 12h4M17 12h4" /></>,
+    flipH: <><path d="M12 3v18" strokeDasharray="2 2.5" /><path d="M9 7l-6 5 6 5z" /><path d="M15 7l6 5-6 5z" /></>,
+    flipV: <><path d="M3 12h18" strokeDasharray="2 2.5" /><path d="M7 9l5-6 5 6z" /><path d="M7 15l5 6 5-6z" /></>,
+    mirrorH: <><path d="M12 3v18" strokeDasharray="2 2.5" /><path d="M9 7l-6 5 6 5z" /><path d="M15 7l6 5-6 5z" fill="currentColor" fillOpacity="0.25" /></>,
+    mirrorV: <><path d="M3 12h18" strokeDasharray="2 2.5" /><path d="M7 9l5-6 5 6z" /><path d="M7 15l5 6 5-6z" fill="currentColor" fillOpacity="0.25" /></>,
+    group: <><rect x="3" y="3" width="9" height="9" /><rect x="12" y="12" width="9" height="9" /><path d="M3 15v6h6M15 3h6v6" strokeDasharray="2 2" /></>,
+    ungroup: <><rect x="3" y="3" width="8" height="8" /><rect x="13" y="13" width="8" height="8" /></>,
+  };
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true" {...common}>
+      {paths[name]}
+    </svg>
+  );
 }
 
 /** Number fields for one guide; a value is applied on blur or Enter. */
@@ -943,40 +985,19 @@ export function LogoStudioView({
   );
 
   const groupSelected = useCallback(() => {
-    if (selectedShapes.length < 2) return;
+    const total = selectedShapes.length + selGuides.length + selFills.length;
+    if (total < 2) return;
     let maxGroupNum = 0;
-    for (const s of doc.shapes) {
-      const m = s.groupName?.match(/^Group\s+(\d+)$/i);
+    for (const sh of doc.shapes) {
+      const m = sh.groupName?.match(/^Group\s+(\d+)$/i);
       if (m) {
         const n = Number(m[1]);
         if (n > maxGroupNum) maxGroupNum = n;
       }
     }
     const groupId = `grp-${Date.now().toString(36)}`;
-    const groupName = `Group ${maxGroupNum + 1}`;
-
-    let topIndex = -1;
-    doc.shapes.forEach((s, idx) => {
-      if (selectedSet.has(s.id) && idx > topIndex) topIndex = idx;
-    });
-
-    const nonSelectedBefore: LogoShape[] = [];
-    const grouped: LogoShape[] = [];
-    const nonSelectedAfter: LogoShape[] = [];
-
-    doc.shapes.forEach((s, idx) => {
-      if (selectedSet.has(s.id)) {
-        grouped.push({ ...s, groupId, groupName });
-      } else if (idx < topIndex) {
-        nonSelectedBefore.push(s);
-      } else {
-        nonSelectedAfter.push(s);
-      }
-    });
-
-    commitDoc({ ...doc, shapes: [...nonSelectedBefore, ...grouped, ...nonSelectedAfter] });
-    setSelectedIds(grouped.map((s) => s.id));
-  }, [commitDoc, doc, selectedSet, selectedShapes.length]);
+    commitDoc(groupItems(doc, { shapes: selectedShapes.map((sh) => sh.id), guides: selGuides, fills: selFills }, groupId, `Group ${maxGroupNum + 1}`));
+  }, [commitDoc, doc, selFills, selGuides, selectedShapes]);
 
   const ungroupById = useCallback(
     (groupId: string) => {
@@ -993,19 +1014,9 @@ export function LogoStudioView({
   );
 
   const ungroupSelected = useCallback(() => {
-    const groupIds = new Set(
-      selectedShapes.map((s) => s.groupId).filter((gid): gid is string => Boolean(gid))
-    );
-    if (groupIds.size === 0) return;
-    commitDoc({
-      ...doc,
-      shapes: doc.shapes.map((s) => {
-        if (!s.groupId || !groupIds.has(s.groupId)) return s;
-        const { groupId: _g, groupName: _gn, ...rest } = s;
-        return rest;
-      }),
-    });
-  }, [commitDoc, doc, selectedShapes]);
+    const next = ungroupItems(doc, { shapes: selectedShapes.map((sh) => sh.id), guides: selGuides, fills: selFills });
+    if (next !== doc) commitDoc(next);
+  }, [commitDoc, doc, selFills, selGuides, selectedShapes]);
 
   const deleteGroup = useCallback(
     (groupId: string) => {
@@ -1650,18 +1661,22 @@ export function LogoStudioView({
       setSelGuides((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
       return;
     }
-    setSelectedIds([]);
-    setSelFills([]);
-    setSelGuides([id]);
+    const ex = expandGroups(doc, { shapes: [], guides: [id], fills: [] });
+    keepGuidesRef.current = ex.shapes.length > 0;
+    setSelectedIds(ex.shapes);
+    setSelFills(ex.fills);
+    setSelGuides(ex.guides);
   };
   const pickFill = (id: string, additive = false) => {
     if (additive) {
       setSelFills((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
       return;
     }
-    setSelectedIds([]);
-    setSelGuides([]);
-    setSelFills([id]);
+    const ex = expandGroups(doc, { shapes: [], guides: [], fills: [id] });
+    keepGuidesRef.current = ex.shapes.length > 0;
+    setSelectedIds(ex.shapes);
+    setSelGuides(ex.guides);
+    setSelFills(ex.fills);
   };
 
   // the editor and the arrow keys work on exactly one guide
@@ -1674,6 +1689,28 @@ export function LogoStudioView({
   }, [doc.fills, doc.guides, selFills]);
 
   /** Deletes everything selected (layers, guides and fills) in one undo step; fills that use a deleted guide go with it. */
+  // Arrange: works on the whole selection (shapes, guides and fills)
+  const arrangeSel = (): Sel => ({ shapes: selectedIds, guides: selGuides, fills: selFills });
+  const applyArrange = (next: LogoDoc) => {
+    if (next !== doc) commitDoc(next);
+  };
+  const alignSel = (mode: AlignMode) => applyArrange(alignSelection(doc, arrangeSel(), mode));
+  const distributeSel = (axis: 'h' | 'v') => applyArrange(distributeSelection(doc, arrangeSel(), axis));
+  const centerSel = () => applyArrange(centerOnCanvas(doc, selCount(arrangeSel()) > 0 ? arrangeSel() : null, compiled.bounds));
+  const flipSel = (axis: 'x' | 'y') => {
+    if (selCount(arrangeSel()) === 0) commitDoc(flipLogoDoc(doc, axis));
+    else applyArrange(flipSelection(doc, arrangeSel(), axis));
+  };
+  const mirrorCopySel = (axis: 'x' | 'y') => {
+    if (selCount(arrangeSel()) === 0) return;
+    const r = mirrorCopySelection(doc, arrangeSel(), axis, { shape: makeShapeId, guide: newGuideId });
+    commitDoc(r.doc);
+    keepGuidesRef.current = true;
+    setSelectedIds(r.sel.shapes);
+    setSelGuides(r.sel.guides);
+    setSelFills(r.sel.fills);
+    setShowGuides(true);
+  };
   const deleteSelection = () => {
     const gIds = new Set(selGuides), fIds = new Set(selFills), sIds = new Set(selectedIds);
     if (gIds.size + fIds.size + sIds.size === 0) return;
@@ -1810,6 +1847,7 @@ export function LogoStudioView({
         <button type="button" onClick={(e) => pickGuide(it.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selGuides.includes(it.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
           {kind === 'circle' ? <GuideCircleIcon className="w-4 h-4 shrink-0 text-neutral-500" /> : <GuideLineIcon className="w-4 h-4 shrink-0 text-neutral-500" />}
           <span className={`truncate ${it.hidden ? 'line-through' : ''}`}>{label}</span>
+          {it.groupId && <span className="shrink-0 px-1.5 rounded-pill bg-neutral-200 text-[10px] font-medium text-neutral-700" title="Grouped">Group</span>}
         </button>
         <button type="button" onClick={() => moveGuideRow(it.id, 1)} disabled={slot >= doc.shapes.length - 1} aria-label={`Move ${label} up`} title="Move up" className="t-press inline-flex items-center justify-center min-w-[40px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 disabled:pointer-events-none">
           <ArrowUpIcon className="w-3.5 h-3.5" />
@@ -1852,6 +1890,7 @@ export function LogoStudioView({
         <button type="button" onClick={(e) => pickFill(f.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selFills.includes(f.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
           <FillPenIcon className="w-4 h-4 shrink-0 text-neutral-500" />
           <span className="truncate">Fill {i + 1}</span>
+          {f.groupId && <span className="shrink-0 px-1.5 rounded-pill bg-neutral-200 text-[10px] font-medium text-neutral-700" title="Grouped">Group</span>}
         </button>
         <button type="button" onClick={() => toggleFillOp(f.id)} title="Switch between Add and Cut" className="t-press px-2 min-h-[48px] min-w-[48px] rounded-md text-[11px] font-medium text-neutral-700 hover:bg-neutral-100">
           {f.op === 'add' ? 'Add' : 'Cut'}
@@ -1958,19 +1997,21 @@ export function LogoStudioView({
     const g = doc.guides;
     if (!g) return null;
     const vis = { circles: g.circles.filter((c) => !c.hidden), lines: g.lines.filter((l) => !l.hidden) };
-    const edit = (apply: (x: number, y: number, m: { alt: boolean; shift: boolean }) => LogoGuides): GuideGesture => ({ type: 'edit', doc, snapshot: doc, moved: false, apply });
+    const edit = (apply: (x: number, y: number, m: { alt: boolean; shift: boolean }) => LogoGuides, delta?: () => [number, number], primary?: string): GuideGesture => ({ type: 'edit', doc, snapshot: doc, moved: false, apply, delta, carry: delta && primary ? expandGroups(doc, { shapes: selectedIds, guides: group.length > 1 && group.includes(primary) ? group : [primary], fills: [] }).shapes : undefined });
     const others = (id: string): LogoGuides => ({ circles: g.circles.filter((c) => c.id !== id), lines: g.lines.filter((l) => l.id !== id) });
+    let lastD: [number, number] = [0, 0];
     const moveCircle = (c: GuideCircle) => ({
       id: c.id,
       gesture: edit((x, y, m) => {
         const [nx, ny] = snapMove(others(c.id), c.cx + (x - rawX), c.cy + (y - rawY), m.alt);
-        const moving = group.length > 1 && group.includes(c.id) ? group : [c.id];
+        const moving = expandGroups(doc, { shapes: [], guides: group.length > 1 && group.includes(c.id) ? group : [c.id], fills: [] }).guides;
         const dx = nx - c.cx, dy = ny - c.cy;
+        lastD = [dx, dy];
         return {
           circles: g.circles.map((q) => (q.id === c.id ? { ...q, cx: nx, cy: ny } : moving.includes(q.id) ? { ...q, cx: round1(q.cx + dx), cy: round1(q.cy + dy) } : q)),
           lines: g.lines.map((l) => (moving.includes(l.id) ? { ...l, x1: round1(l.x1 + dx), y1: round1(l.y1 + dy), x2: round1(l.x2 + dx), y2: round1(l.y2 + dy) } : l)),
         };
-      }),
+      }, () => lastD, c.id),
     });
 
     // 1. the four square handles of a selected circle resize it
@@ -2007,12 +2048,13 @@ export function LogoStudioView({
       if (len > 1e-6 && Math.abs((dx * (rawY - l.y1) - dy * (rawX - l.x1)) / len) < 8 * k) {
         return { id: l.id, gesture: edit((x, y) => {
           const mx = round1(x - rawX), my = round1(y - rawY);
-          const moving = group.length > 1 && group.includes(l.id) ? group : [l.id];
+          lastD = [mx, my];
+          const moving = expandGroups(doc, { shapes: [], guides: group.length > 1 && group.includes(l.id) ? group : [l.id], fills: [] }).guides;
           return {
             circles: g.circles.map((c) => (moving.includes(c.id) ? { ...c, cx: round1(c.cx + mx), cy: round1(c.cy + my) } : c)),
             lines: g.lines.map((q) => (moving.includes(q.id) ? { ...q, x1: round1(q.x1 + mx), y1: round1(q.y1 + my), x2: round1(q.x2 + mx), y2: round1(q.y2 + my) } : q)),
           };
-        }) };
+        }, () => lastD, l.id) };
       }
     }
     return null;
@@ -2125,6 +2167,11 @@ export function LogoStudioView({
       setGuideDraft({ kind: 'line', x1: gg.x1, y1: gg.y1, x2, y2 });
     } else if (gg.type === 'edit') {
       gg.doc = { ...gg.doc, guides: gg.apply(rawX, rawY, { alt: e.altKey, shift: e.shiftKey }) };
+      if (gg.delta && gg.carry && gg.carry.length > 0) {
+        // selected layers travel with the guides
+        const d = gg.delta();
+        gg.doc = { ...gg.doc, shapes: moveItems({ ...gg.snapshot, fills: undefined, guides: undefined }, new Map(gg.carry.map((id) => [id, d]))).shapes };
+      }
       gg.moved = true;
       setLiveDoc(gg.doc);
     }
@@ -2407,6 +2454,19 @@ export function LogoStudioView({
       dragIds = targetIds;
     }
 
+    // guides / fills that move together with the shapes: the members of the shape's group, or the current guide selection
+    let carry: string[] = [];
+    if (!e.altKey && shape.groupId) {
+      const ex = expandGroups(doc, { shapes: [shape.id], guides: [], fills: [] });
+      if (ex.guides.length > 0 || ex.fills.length > 0) {
+        keepGuidesRef.current = true;
+        setSelGuides(ex.guides);
+        setSelFills(ex.fills);
+        carry = ex.guides;
+      }
+    } else if (!e.shiftKey && selectedSet.has(shape.id)) {
+      carry = selGuides;
+    }
     setOpMode(shape.op);
     const dragIdSet = new Set(dragIds);
     const origins: Record<string, { x: number; y: number; points?: [number, number][] }> = {};
@@ -2429,6 +2489,7 @@ export function LogoStudioView({
       snapshotDoc: cloneDoc(doc),
       moved: false,
       narrowOnClickId,
+      guideIds: carry,
     };
   };
 
@@ -2529,8 +2590,13 @@ export function LogoStudioView({
       const appliedDx = nx - primaryOrigin.x;
       const appliedDy = ny - primaryOrigin.y;
 
+      const carried =
+        drag.guideIds && drag.guideIds.length > 0
+          ? moveItems({ ...drag.snapshotDoc, shapes: [] }, new Map(drag.guideIds.map((id) => [id, [appliedDx, appliedDy] as [number, number]])))
+          : null;
       setLiveDoc({
         ...doc,
+        ...(carried ? { guides: carried.guides, fills: carried.fills } : {}),
         shapes: doc.shapes.map((s) => {
           const origin = drag.origins[s.id];
           if (!origin) return s;
@@ -3792,6 +3858,41 @@ export function LogoStudioView({
               Trace mode: drag the image to move it, drag a corner handle to scale it. Esc or Done leaves the mode.
             </div>
           )}
+          {/* Arrange bar: align / distribute / centre / flip / mirror copy / group, for shapes and guides together */}
+          {tool === 'select' && !traceEdit && selCount(arrangeSel()) > 0 && (() => {
+            const movable = selectedIds.length + selGuides.length;
+            const btn = 't-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] lg:min-w-[40px] lg:min-h-[40px] rounded-md text-neutral-700 hover:bg-neutral-100 disabled:opacity-30 disabled:pointer-events-none';
+            const sep = <span className="w-px h-6 bg-neutral-200 mx-0.5 shrink-0" aria-hidden="true" />;
+            const items: [ArrangeIcon, string, () => void, boolean][] = [
+              ['left', 'Align left', () => alignSel('left'), movable === 0],
+              ['centerH', 'Align horizontal centres', () => alignSel('centerH'), movable === 0],
+              ['right', 'Align right', () => alignSel('right'), movable === 0],
+              ['top', 'Align top', () => alignSel('top'), movable === 0],
+              ['middleV', 'Align vertical middles', () => alignSel('middleV'), movable === 0],
+              ['bottom', 'Align bottom', () => alignSel('bottom'), movable === 0],
+            ];
+            return (
+              <div className="absolute left-1/2 top-3 z-30 -translate-x-1/2 w-max max-w-[min(30rem,calc(100%-9rem))] flex flex-wrap items-center justify-center gap-0.5 p-1 rounded-2xl bg-surface/95 backdrop-blur-sm border border-neutral-200 shadow-elevation-3" role="toolbar" aria-label="Arrange selection">
+                {items.map(([icon, label, fn, off]) => (
+                  <button key={icon} type="button" onClick={fn} disabled={off} title={`${label}${movable < 2 ? ' (to canvas)' : ''}`} aria-label={label} className={btn}>
+                    <ArrangeGlyph name={icon} />
+                  </button>
+                ))}
+                {sep}
+                <button type="button" onClick={() => distributeSel('h')} disabled={movable < 3} title="Distribute horizontally (3+ items)" aria-label="Distribute horizontally" className={btn}><ArrangeGlyph name="distH" /></button>
+                <button type="button" onClick={() => distributeSel('v')} disabled={movable < 3} title="Distribute vertically (3+ items)" aria-label="Distribute vertically" className={btn}><ArrangeGlyph name="distV" /></button>
+                <button type="button" onClick={centerSel} disabled={movable === 0} title="Centre on canvas" aria-label="Centre on canvas" className={btn}><ArrangeGlyph name="center" /></button>
+                {sep}
+                <button type="button" onClick={() => flipSel('x')} title="Flip left-right" aria-label="Flip horizontally" className={btn}><ArrangeGlyph name="flipH" /></button>
+                <button type="button" onClick={() => flipSel('y')} title="Flip top-bottom" aria-label="Flip vertically" className={btn}><ArrangeGlyph name="flipV" /></button>
+                <button type="button" onClick={() => mirrorCopySel('x')} title="Mirror copy across the canvas centre (left-right)" aria-label="Mirror copy horizontally" className={btn}><ArrangeGlyph name="mirrorH" /></button>
+                <button type="button" onClick={() => mirrorCopySel('y')} title="Mirror copy across the canvas centre (top-bottom)" aria-label="Mirror copy vertically" className={btn}><ArrangeGlyph name="mirrorV" /></button>
+                {sep}
+                <button type="button" onClick={groupSelected} disabled={selCount(arrangeSel()) < 2} title="Group (Ctrl+G)" aria-label="Group" className={btn}><ArrangeGlyph name="group" /></button>
+                <button type="button" onClick={ungroupSelected} title="Ungroup (Ctrl+Shift+G)" aria-label="Ungroup" className={btn}><ArrangeGlyph name="ungroup" /></button>
+              </div>
+            );
+          })()}
           {/* Zoom controls: scroll to zoom at the cursor, Space or middle mouse to pan */}
           <div className="absolute right-6 bottom-16 lg:bottom-3 z-30 inline-flex items-center gap-0.5 p-1 rounded-full bg-surface/95 backdrop-blur-sm border border-neutral-200 shadow-elevation-3" role="group" aria-label="Zoom">
             <button type="button" onClick={() => zoomStep(1 / 1.4)} disabled={view.w >= VIEWBOX_SIZE - 0.5} aria-label="Zoom out" title="Zoom out (Ctrl+-)" className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full text-neutral-700 hover:bg-neutral-100 disabled:opacity-35 disabled:pointer-events-none text-base leading-none">&minus;</button>
