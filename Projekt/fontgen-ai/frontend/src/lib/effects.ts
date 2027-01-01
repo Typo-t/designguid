@@ -6,10 +6,10 @@
  * and CSS / HTML / React code. Everything is generated locally; no external assets.
  */
 
-export type FxBg = 'linear' | 'radial' | 'conic' | 'mesh';
+export type FxBg = 'linear' | 'radial' | 'conic' | 'mesh' | 'aurora' | 'lava' | 'waves' | 'ripples' | 'liquid' | 'bokeh';
 export type FxTexture = 'none' | 'grain' | 'clouds' | 'paper' | 'halftone' | 'lines' | 'grid' | 'waves';
 export type FxBlend = 'normal' | 'overlay' | 'soft-light' | 'multiply' | 'screen' | 'hard-light';
-export type FxAnim = 'none' | 'flow' | 'spin' | 'pulse' | 'hue' | 'shimmer';
+export type FxAnim = 'none' | 'flow' | 'spin' | 'pulse' | 'hue' | 'shimmer' | 'shine';
 
 export interface FxStop {
   color: string;
@@ -77,6 +77,16 @@ export const FX_BGS: { id: FxBg; label: string }[] = [
   { id: 'conic', label: 'Conic' },
   { id: 'mesh', label: 'Mesh' },
 ];
+/** Animated scenes: the palette drives a whole moving composition. */
+export const FX_SCENES: { id: FxBg; label: string; count: string }[] = [
+  { id: 'aurora', label: 'Aurora', count: 'Ribbons' },
+  { id: 'lava', label: 'Lava', count: 'Blobs' },
+  { id: 'waves', label: 'Waves', count: 'Layers' },
+  { id: 'ripples', label: 'Ripples', count: 'Rings' },
+  { id: 'liquid', label: 'Liquid', count: 'Detail' },
+  { id: 'bokeh', label: 'Bokeh', count: 'Lights' },
+];
+export const isScene = (b: FxBg): boolean => FX_SCENES.some((sc) => sc.id === b);
 export const FX_TEXTURES: { id: FxTexture; label: string }[] = [
   { id: 'none', label: 'None' },
   { id: 'grain', label: 'Grain' },
@@ -95,6 +105,7 @@ export const FX_ANIMS: { id: FxAnim; label: string }[] = [
   { id: 'pulse', label: 'Pulse' },
   { id: 'hue', label: 'Hue shift' },
   { id: 'shimmer', label: 'Shimmer' },
+  { id: 'shine', label: 'Shine' },
 ];
 export const FX_SIZES: { id: string; label: string; w: number; h: number }[] = [
   { id: 'wide', label: '16:9', w: 1920, h: 1080 },
@@ -208,7 +219,7 @@ export function normalizeSpec(raw: unknown): FxSpec {
     : [];
   return {
     name: typeof o.name === 'string' ? o.name.slice(0, 40) : d.name,
-    bg: inList(o.bg, ['linear', 'radial', 'conic', 'mesh'] as const, d.bg),
+    bg: inList(o.bg, ['linear', 'radial', 'conic', 'mesh', 'aurora', 'lava', 'waves', 'ripples', 'liquid', 'bokeh'] as const, d.bg),
     stops: stops.length >= 2 ? stops : d.stops.map((s) => ({ ...s })),
     angle: clamp(num(o.angle, d.angle), 0, 360),
     cx: clamp(num(o.cx, d.cx), 0, 100),
@@ -225,7 +236,7 @@ export function normalizeSpec(raw: unknown): FxSpec {
     texBlend: inList(o.texBlend, FX_BLENDS, d.texBlend),
     texAngle: clamp(num(o.texAngle, d.texAngle), 0, 360),
     texFade: o.texFade === true,
-    anim: inList(o.anim, ['none', 'flow', 'spin', 'pulse', 'hue', 'shimmer'] as const, d.anim),
+    anim: inList(o.anim, ['none', 'flow', 'spin', 'pulse', 'hue', 'shimmer', 'shine'] as const, d.anim),
     speed: clamp(num(o.speed, d.speed), 2, 60),
     reverse: o.reverse === true,
     width: clamp(Math.round(num(o.width, d.width)), 64, 4096),
@@ -239,6 +250,143 @@ export function normalizeSpec(raw: unknown): FxSpec {
     logoOpacity: clamp(num(o.logoOpacity, d.logoOpacity), 5, 100),
     logoShadow: clamp(num(o.logoShadow, d.logoShadow), 0, 100),
   };
+}
+
+
+// ── animated scenes ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+const SPLINE = 'calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"';
+
+/** One animated scene as SVG defs + body. `animate` false gives a static frame of the same composition. */
+function sceneMarkup(spec: FxSpec, animate: boolean): { defs: string[]; body: string } {
+  const W = spec.width, H = spec.height, m = Math.min(W, H), diag = Math.hypot(W, H);
+  const cols = sortedStops(spec);
+  // scene shapes use the lighter colours; the darkest one is the backdrop
+  const col = (i: number) => (cols.length > 1 ? cols[1 + (((i - 1) % (cols.length - 1)) + (cols.length - 1)) % (cols.length - 1)].color : cols[0].color);
+  const rand = rng(spec.seed + 101);
+  const sp = spec.speed;
+  const sgn = spec.reverse ? -1 : 1;
+  const defs: string[] = [];
+  let body = '';
+  const vertical = `<linearGradient id="fxg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${H}">${gradStops(spec, false, '')}</linearGradient>`;
+
+  if (spec.bg === 'aurora') {
+    const n = spec.blobs + 1;
+    defs.push(vertical, `<filter id="fxa" x="-40%" y="-80%" width="180%" height="260%"><feGaussianBlur stdDeviation="${r2(m * (0.03 + spec.blur / 100 * 0.07))}"/></filter>`);
+    const ribbons: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const cx = W * (0.08 + 0.84 * (n === 1 ? 0.5 : i / (n - 1))) + (rand() - 0.5) * W * 0.1;
+      const cy = H * (0.28 + rand() * 0.42);
+      const rx = W * (0.2 + rand() * 0.2), ry = H * (0.04 + rand() * 0.07), rot = r2((rand() - 0.5) * 40);
+      const dx = W * (0.08 + rand() * 0.1) * sgn, dy = H * (0.05 + rand() * 0.07);
+      const d = r2(sp * (0.75 + rand() * 0.6));
+      const move = animate
+        ? `<animateTransform attributeName="transform" type="translate" values="0 0;${r2(dx)} ${r2(-dy)};${r2(-dx)} ${r2(dy * 0.6)};0 0" dur="${d}s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.33;.66;1" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/>`
+        : '';
+      const fade = animate ? `<animate attributeName="fill-opacity" values=".35;.9;.35" dur="${r2(d * 0.8)}s" repeatCount="indefinite" ${SPLINE} keyTimes="0;.5;1"/>` : '';
+      ribbons.push(`<g>${move}<ellipse cx="${r2(cx)}" cy="${r2(cy)}" rx="${r2(rx)}" ry="${r2(ry)}" transform="rotate(${rot} ${r2(cx)} ${r2(cy)})" fill="${col(i + 1)}" fill-opacity="0.75" style="mix-blend-mode:screen">${fade}</ellipse></g>`);
+    }
+    body = `<rect width="${W}" height="${H}" fill="url(#fxg)"/><g filter="url(#fxa)">${ribbons.join('')}</g>`;
+  } else if (spec.bg === 'lava') {
+    const n = spec.blobs + 3;
+    defs.push(vertical, `<filter id="fxo" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="${r2(m * (0.04 + spec.blur / 100 * 0.04))}" result="b"/><feColorMatrix in="b" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8" result="g"/><feComposite in="SourceGraphic" in2="g" operator="atop"/></filter>`);
+    const blobs: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const r = m * (0.09 + rand() * 0.12);
+      const cx = W * (0.12 + rand() * 0.76);
+      const top = H * (0.1 + rand() * 0.15), bot = H * (0.82 + rand() * 0.1);
+      const d = r2(sp * (0.7 + rand() * 0.9));
+      const sway = W * (0.03 + rand() * 0.05) * sgn;
+      const begin = r2(-rand() * d);
+      const move = animate
+        ? `<animate attributeName="cy" values="${r2(bot)};${r2(top)};${r2(bot)}" dur="${d}s" begin="${begin}s" repeatCount="indefinite" ${SPLINE} keyTimes="0;.5;1"/><animate attributeName="cx" values="${r2(cx - sway)};${r2(cx + sway)};${r2(cx - sway)}" dur="${r2(d * 1.3)}s" begin="${begin}s" repeatCount="indefinite" ${SPLINE} keyTimes="0;.5;1"/>`
+        : '';
+      blobs.push(`<circle cx="${r2(cx)}" cy="${r2(top + (bot - top) * rand())}" r="${r2(r)}" fill="${col(i + 1)}">${move}</circle>`);
+    }
+    // a bottom "pool" that the blobs merge into
+    blobs.push(`<ellipse cx="${W / 2}" cy="${H * 1.02}" rx="${W * 0.7}" ry="${H * 0.13}" fill="${col(1)}"/>`);
+    body = `<rect width="${W}" height="${H}" fill="url(#fxg)"/><g filter="url(#fxo)">${blobs.join('')}</g>`;
+  } else if (spec.bg === 'waves') {
+    const L = clamp(spec.blobs, 3, 7);
+    const N = 36;
+    const wave = (yBase: number, amp: number, wl: number, phase: number) => {
+      let d = `M0 ${H}L0 ${r2(yBase + amp * Math.sin(phase))}`;
+      for (let j = 1; j <= N; j++) {
+        const x = (W * j) / N;
+        d += `L${r2(x)} ${r2(yBase + amp * Math.sin((2 * Math.PI * x) / wl + phase))}`;
+      }
+      return `${d}L${W} ${H}Z`;
+    };
+    defs.push(vertical);
+    const layers: string[] = [];
+    for (let i = 0; i < L; i++) {
+      const yBase = H * (0.36 + (0.56 * i) / L);
+      const amp = H * (0.05 + 0.035 * (L - i) / L) * (0.8 + rand() * 0.5);
+      const wl = (W / (1 + i * 0.32)) * (0.8 + rand() * 0.4);
+      const ph0 = rand() * Math.PI * 2;
+      const d = r2(sp * (0.45 + (L - i) * 0.1));
+      const dir = (i % 2 ? -1 : 1) * sgn;
+      const frames = [0, 1, 2, 3].map((k) => wave(yBase, amp, wl, ph0 + dir * (k * Math.PI * 2) / 3));
+      const anim = animate ? `<animate attributeName="d" values="${frames.join(';')}" dur="${d}s" repeatCount="indefinite"/>` : '';
+      layers.push(`<path d="${frames[0]}" fill="${col(i + 1)}" fill-opacity="${r2(0.5 + (0.45 * i) / L)}">${anim}</path>`);
+    }
+    body = `<rect width="${W}" height="${H}" fill="url(#fxg)"/>${layers.join('')}`;
+  } else if (spec.bg === 'ripples') {
+    const K = spec.blobs + 1;
+    const cx = r2((W * spec.cx) / 100), cy = r2((H * spec.cy) / 100);
+    const R = diag * 0.6;
+    defs.push(`<radialGradient id="fxg" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${r2(diag * 0.75)}">${gradStops(spec, false, '')}</radialGradient>`);
+    const rings: string[] = [];
+    for (let k = 0; k < K; k++) {
+      const c = col(k + 1);
+      const sw = r2(m * 0.014);
+      if (animate) {
+        const begin = r2(-(sp * k) / K);
+        const vals = spec.reverse ? `${r2(R)};0` : `0;${r2(R)}`;
+        rings.push(`<circle cx="${cx}" cy="${cy}" r="0" fill="none" stroke="${c}" stroke-width="${sw}" stroke-opacity="0"><animate attributeName="r" values="${vals}" dur="${sp}s" begin="${begin}s" repeatCount="indefinite"/><animate attributeName="stroke-opacity" values="0;.85;0" keyTimes="0;.15;1" dur="${sp}s" begin="${begin}s" repeatCount="indefinite"/><animate attributeName="stroke-width" values="${sw};${r2(sw * 3)}" dur="${sp}s" begin="${begin}s" repeatCount="indefinite"/></circle>`);
+      } else {
+        rings.push(`<circle cx="${cx}" cy="${cy}" r="${r2((R * (k + 0.6)) / K)}" fill="none" stroke="${c}" stroke-width="${r2(sw * (1 + k / K * 2))}" stroke-opacity="${r2(0.85 - (0.7 * k) / K)}"/>`);
+      }
+    }
+    body = `<rect width="${W}" height="${H}" fill="url(#fxg)"/>${rings.join('')}`;
+  } else if (spec.bg === 'liquid') {
+    // the palette is stretched into two bands and pushed around by an animated noise field
+    const st = sortedStops(spec);
+    const doubled = [...st.map((x) => ({ color: x.color, pos: x.pos / 2 })), ...[...st].reverse().map((x) => ({ color: x.color, pos: 50 + (100 - x.pos) / 2 }))];
+    const a = (spec.angle * Math.PI) / 180;
+    const dx = Math.sin(a), dy = -Math.cos(a);
+    const L = (Math.abs(W * Math.sin(a)) + Math.abs(H * Math.cos(a))) * 1.3;
+    defs.push(`<linearGradient id="fxg" gradientUnits="userSpaceOnUse" x1="${r2(W / 2 - (dx * L) / 2)}" y1="${r2(H / 2 - (dy * L) / 2)}" x2="${r2(W / 2 + (dx * L) / 2)}" y2="${r2(H / 2 + (dy * L) / 2)}">${doubled.map((x) => `<stop offset="${r2(x.pos / 100)}" stop-color="${x.color}"/>`).join('')}</linearGradient>`);
+    const f1 = r2((0.0016 + (spec.blobs / 8) * 0.0026) * 10000) / 10000, f2 = r2(f1 * 1.7 * 10000) / 10000;
+    const fa = `${f1} ${f2}`, fb = `${f2} ${f1}`;
+    const turbAnim = animate ? `<animate attributeName="baseFrequency" values="${spec.reverse ? `${fb};${fa};${fb}` : `${fa};${fb};${fa}`}" dur="${sp}s" repeatCount="indefinite" ${SPLINE} keyTimes="0;.5;1"/>` : '';
+    defs.push(`<filter id="fxw" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="${fa}" numOctaves="2" seed="${spec.seed}" result="n">${turbAnim}</feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="${r2(m * (0.4 + spec.blur / 100 * 0.5))}" xChannelSelector="R" yChannelSelector="G"/></filter>`);
+    body = `<rect x="${r2(-W * 0.3)}" y="${r2(-H * 0.3)}" width="${r2(W * 1.6)}" height="${r2(H * 1.6)}" fill="url(#fxg)" filter="url(#fxw)"/>`;
+  } else {
+    // bokeh: soft lights drifting upward over the gradient
+    const n = 16 + spec.blobs * 3;
+    const a = (spec.angle * Math.PI) / 180;
+    const dx = Math.sin(a), dy = -Math.cos(a);
+    const L = Math.abs(W * Math.sin(a)) + Math.abs(H * Math.cos(a));
+    defs.push(`<linearGradient id="fxg" gradientUnits="userSpaceOnUse" x1="${r2(W / 2 - (dx * L) / 2)}" y1="${r2(H / 2 - (dy * L) / 2)}" x2="${r2(W / 2 + (dx * L) / 2)}" y2="${r2(H / 2 + (dy * L) / 2)}">${gradStops(spec, false, '')}</linearGradient>`, `<filter id="fxk" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${r2(m * (0.002 + spec.blur / 100 * 0.008))}"/></filter>`);
+    const dots: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = rand();
+      const r = m * (0.012 + t * t * 0.075);
+      const cx = W * rand();
+      const d = r2(sp * (0.7 + (1 - t) * 1.1));
+      const begin = r2(-rand() * d);
+      const sway = W * 0.02 * sgn;
+      const c = col(1 + (i % Math.max(1, cols.length - 1)));
+      const op = r2(0.16 + rand() * 0.5);
+      const move = animate
+        ? `<animate attributeName="cy" values="${r2(H + r)};${r2(-r)}" dur="${d}s" begin="${begin}s" repeatCount="indefinite"/><animate attributeName="cx" values="${r2(cx - sway)};${r2(cx + sway)};${r2(cx - sway)}" dur="${r2(d * 0.7)}s" begin="${begin}s" repeatCount="indefinite" ${SPLINE} keyTimes="0;.5;1"/>`
+        : '';
+      dots.push(`<circle cx="${r2(cx)}" cy="${r2(H * rand())}" r="${r2(r)}" fill="${c}" fill-opacity="${op}">${move}</circle>`);
+    }
+    body = `<rect width="${W}" height="${H}" fill="url(#fxg)"/><g filter="url(#fxk)" style="mix-blend-mode:screen">${dots.join('')}</g>`;
+  }
+  return { defs, body };
 }
 
 // ── logo placement ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -349,7 +497,11 @@ export function buildSvg(spec: FxSpec, opts: SvgOptions): string {
   let bgInner = '';
   const a = (spec.angle * Math.PI) / 180;
   const dx = Math.sin(a), dy = -Math.cos(a);
-  if (spec.bg === 'linear') {
+  if (isScene(spec.bg)) {
+    const sc = sceneMarkup(spec, animate);
+    defs.push(...sc.defs);
+    bgInner = sc.body;
+  } else if (spec.bg === 'linear') {
     const L = Math.abs(W * Math.sin(a)) + Math.abs(H * Math.cos(a));
     const flow = animate && spec.anim === 'flow';
     const Lg = flow ? L * 0.6 : L;
@@ -424,6 +576,16 @@ export function buildSvg(spec: FxSpec, opts: SvgOptions): string {
     body.push(bgInner);
   }
 
+  // ── shine sweep (any gradient) ──
+  if (spec.anim === 'shine') {
+    const bandW = r2(W * 0.45);
+    defs.push(`<linearGradient id="fxsh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".42"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`);
+    const sweep = opts.animated
+      ? `<animateTransform attributeName="transform" type="translate" from="${spec.reverse ? `${r2(W + bandW)} 0` : `${-bandW} 0`}" to="${spec.reverse ? `${-bandW} 0` : `${r2(W + bandW)} 0`}" dur="${dur}" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .55 1"/>`
+      : '';
+    body.push(`<g transform="rotate(18 ${r2(W / 2)} ${r2(H / 2)})" style="mix-blend-mode:soft-light"><rect x="${opts.animated ? 0 : r2(W * 0.3)}" y="${r2(-H)}" width="${bandW}" height="${r2(H * 3)}" fill="url(#fxsh)">${sweep}</rect></g>`);
+  }
+
   // ── texture ──
   if (spec.texture !== 'none' && spec.texIntensity > 0) {
     const op = r2(spec.texIntensity / 100);
@@ -477,7 +639,7 @@ export function buildSvg(spec: FxSpec, opts: SvgOptions): string {
   const clip = spec.radius > 0 ? `<clipPath id="fxc"><rect width="${W}" height="${H}" rx="${spec.radius}" ry="${spec.radius}"/></clipPath>` : '';
   if (clip) defs.push(clip);
   const inner = body.join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${outW}" height="${outH}" role="img" aria-label="${spec.name.replace(/[<>&"]/g, '')} gradient"><defs>${defs.join('')}</defs>${clip ? `<g clip-path="url(#fxc)">${inner}</g>` : inner}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" width="${outW}" height="${outH}" role="img" aria-label="${spec.name.replace(/[<>&"]/g, '')} gradient"><defs>${defs.join('')}</defs>${clip ? `<g clip-path="url(#fxc)">${inner}</g>` : inner}</svg>`;
 }
 
 export function svgDataUri(svg: string): string {
@@ -551,7 +713,9 @@ function patternTileUri(spec: FxSpec): { uri: string; size: number } {
 }
 
 export function buildCss(spec: FxSpec, selector = '.fx-bg', logo?: FxLogo | null): string {
-  const anim = spec.anim;
+  const sceneOn = isScene(spec.bg);
+  // scenes animate inside their own SVG background; the CSS keyframes below are for the plain gradients
+  const anim = sceneOn ? 'none' : spec.anim;
   const dir = spec.reverse ? 'alternate-reverse' : 'alternate';
   const dur = `${spec.speed}s`;
   const lines: string[] = [];
@@ -559,7 +723,10 @@ export function buildCss(spec: FxSpec, selector = '.fx-bg', logo?: FxLogo | null
   let background = '';
   let size = '';
   let position = '';
-  if (spec.bg === 'linear') {
+  if (sceneOn) {
+    const sceneSvg = buildSvg({ ...spec, texture: 'none', logo: false, radius: 0 }, { animated: spec.anim !== 'none' });
+    background = `url("${svgDataUri(sceneSvg).replace(/"/g, '%22')}") center / cover no-repeat`;
+  } else if (spec.bg === 'linear') {
     background = `linear-gradient(${usesProp ? `calc(var(--fx-a) + ${spec.angle}deg)` : `${spec.angle}deg`}, ${cssStops(spec)})`;
   } else if (spec.bg === 'radial') {
     background = `radial-gradient(ellipse ${spec.size}% ${spec.size}% at ${spec.cx}% ${spec.cy}%, ${cssStops(spec)})`;
@@ -573,6 +740,11 @@ export function buildCss(spec: FxSpec, selector = '.fx-bg', logo?: FxLogo | null
       position = `background-position: ${m.positions.join(', ')}, 0 0;`;
     }
   }
+  let shineLayers = 0;
+  if (anim === 'shine') {
+    shineLayers = (spec.bg === 'mesh' ? meshLayers(spec).layers.length + 1 : 1) + 1;
+    background = `linear-gradient(108deg, transparent 38%, rgba(255, 255, 255, 0.38) 50%, transparent 62%),\n    ${background}`;
+  }
   const flowsBg = anim === 'flow' || (anim === 'spin' && !usesProp && spec.bg !== 'mesh');
   lines.push(`${selector} {\n  position: relative;\n  overflow: hidden;\n  width: 100%;\n  aspect-ratio: ${spec.width} / ${spec.height};${spec.radius ? `\n  border-radius: ${spec.radius}px;` : ''}\n  background: ${background};`);
   if (spec.bg === 'mesh' && size) lines.push(`  ${size}\n  ${position}`);
@@ -585,6 +757,8 @@ export function buildCss(spec: FxSpec, selector = '.fx-bg', logo?: FxLogo | null
     lines.push(`  background-position: 50% 50%;\n  animation: fx-pulse ${dur} ease-in-out infinite;`);
   } else if (anim === 'hue') {
     lines.push(`  animation: fx-hue ${dur} linear infinite ${spec.reverse ? 'reverse' : 'normal'};`);
+  } else if (anim === 'shine') {
+    lines.push(`  background-size: 250% 100%${', 100% 100%'.repeat(shineLayers - 1)};\n  background-repeat: no-repeat;\n  animation: fx-shine ${dur} cubic-bezier(0.45, 0, 0.55, 1) infinite ${spec.reverse ? 'reverse' : 'normal'};`);
   }
   lines.push('}');
   if (spec.texture !== 'none' && spec.texIntensity > 0) {
@@ -633,6 +807,7 @@ export function buildCss(spec: FxSpec, selector = '.fx-bg', logo?: FxLogo | null
     lines.push('@property --fx-a {\n  syntax: "<angle>";\n  inherits: false;\n  initial-value: 0deg;\n}');
     lines.push('@keyframes fx-spin {\n  to { --fx-a: 360deg; }\n}');
   }
+  if (anim === 'shine') lines.push(`@keyframes fx-shine {\n  from { background-position: 150% 0${', 0 0'.repeat(shineLayers - 1)}; }\n  to { background-position: -50% 0${', 0 0'.repeat(shineLayers - 1)}; }\n}`);
   if (anim === 'pulse') lines.push('@keyframes fx-pulse {\n  0%, 100% { background-size: 100% 100%; }\n  50% { background-size: 150% 150%; }\n}');
   if (anim === 'hue') lines.push('@keyframes fx-hue {\n  to { filter: hue-rotate(360deg); }\n}');
   if (anim === 'shimmer' && isNoise(spec.texture)) {
@@ -725,6 +900,16 @@ export const FX_PRESETS: FxSpec[] = [
   preset({ name: 'Neon hue', bg: 'mesh', stops: [{ color: '#111827', pos: 0 }, { color: '#ec4899', pos: 35 }, { color: '#6366f1', pos: 70 }, { color: '#22d3ee', pos: 100 }], blobs: 4, blur: 55, texture: 'none', anim: 'hue', speed: 20, seed: 3 }),
 ];
 
+FX_PRESETS.push(
+  preset({ name: 'Aurora borealis', bg: 'aurora', stops: [{ color: '#04121f', pos: 0 }, { color: '#22d3a6', pos: 35 }, { color: '#3b82f6', pos: 70 }, { color: '#c084fc', pos: 100 }], blobs: 5, blur: 55, texture: 'grain', texIntensity: 28, anim: 'flow', speed: 16, seed: 5 }),
+  preset({ name: 'Lava lamp', bg: 'lava', stops: [{ color: '#1a0b2e', pos: 0 }, { color: '#ff4d6d', pos: 40 }, { color: '#ff9e00', pos: 75 }, { color: '#ffe066', pos: 100 }], blobs: 5, blur: 50, texture: 'grain', texIntensity: 20, anim: 'flow', speed: 12, seed: 9 }),
+  preset({ name: 'Deep waves', bg: 'waves', stops: [{ color: '#03045e', pos: 0 }, { color: '#0077b6', pos: 40 }, { color: '#00b4d8', pos: 75 }, { color: '#caf0f8', pos: 100 }], blobs: 5, texture: 'none', anim: 'flow', speed: 10, seed: 2 }),
+  preset({ name: 'Sonar ripples', bg: 'ripples', cx: 50, cy: 50, stops: [{ color: '#021a14', pos: 0 }, { color: '#0d9488', pos: 55 }, { color: '#5eead4', pos: 100 }], blobs: 5, texture: 'grid', texColor: '#99f6e4', texIntensity: 14, texScale: 16, texContrast: 15, texBlend: 'screen', anim: 'flow', speed: 8, seed: 4 }),
+  preset({ name: 'Marble liquid', bg: 'liquid', angle: 35, stops: [{ color: '#0f0a1e', pos: 0 }, { color: '#6d28d9', pos: 38 }, { color: '#ec4899', pos: 70 }, { color: '#fde68a', pos: 100 }], blobs: 4, blur: 45, texture: 'grain', texIntensity: 24, anim: 'flow', speed: 18, seed: 12 }),
+  preset({ name: 'Bokeh night', bg: 'bokeh', angle: 200, stops: [{ color: '#050816', pos: 0 }, { color: '#1e3a8a', pos: 40 }, { color: '#f472b6', pos: 75 }, { color: '#fde68a', pos: 100 }], blobs: 6, blur: 40, texture: 'grain', texIntensity: 22, anim: 'flow', speed: 14, seed: 17 }),
+  preset({ name: 'Chrome shine', bg: 'linear', angle: 160, stops: [{ color: '#111827', pos: 0 }, { color: '#4b5563', pos: 45 }, { color: '#e5e7eb', pos: 100 }], texture: 'lines', texColor: '#ffffff', texIntensity: 10, texScale: 6, texContrast: 20, texBlend: 'soft-light', texAngle: 0, anim: 'shine', speed: 6 }),
+);
+
 export function randomSpec(base: FxSpec, brandColors?: string[]): FxSpec {
   const rand = rng(Math.floor(Math.random() * 1e6));
   const hues = Array.from({ length: 4 }, () => Math.floor(rand() * 360));
@@ -743,7 +928,7 @@ export function randomSpec(base: FxSpec, brandColors?: string[]): FxSpec {
   return normalizeSpec({
     ...base,
     name: 'Random',
-    bg: pick(['linear', 'radial', 'conic', 'mesh'] as const),
+    bg: pick(['linear', 'radial', 'conic', 'mesh', 'aurora', 'lava', 'waves', 'ripples', 'liquid', 'bokeh'] as const),
     stops: colors.map((c, i) => ({ color: c, pos: Math.round((i / (colors.length - 1)) * 100) })),
     angle: Math.floor(rand() * 360),
     cx: 30 + rand() * 40,
@@ -757,7 +942,7 @@ export function randomSpec(base: FxSpec, brandColors?: string[]): FxSpec {
     texContrast: 30 + rand() * 50,
     texBlend: pick(['overlay', 'soft-light', 'multiply'] as const),
     texAngle: Math.floor(rand() * 180),
-    anim: pick(['flow', 'spin', 'pulse', 'hue', 'shimmer'] as const),
+    anim: pick(['flow', 'flow', 'spin', 'pulse', 'hue', 'shimmer', 'shine'] as const),
     speed: 8 + rand() * 20,
   });
 }

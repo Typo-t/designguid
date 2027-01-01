@@ -6,6 +6,7 @@ import {
   FX_BGS,
   FX_BLENDS,
   FX_PRESETS,
+  FX_SCENES,
   FX_SIZES,
   FX_TEXTURES,
   FxLogo,
@@ -18,6 +19,7 @@ import {
   buildSvg,
   contrast,
   isHex,
+  isScene,
   normalizeSpec,
   randomSpec,
   minContrastOnGradient,
@@ -285,6 +287,10 @@ export function EffectsStudio({ colors, brandName, logo }: { colors: BrandColors
 
         <Section title="Gradient">
           <Segmented label="Gradient type" value={spec.bg} options={FX_BGS} onChange={(bg) => patch({ bg })} />
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-medium text-neutral-500">Animated scenes (the palette drives a whole moving composition)</span>
+            <Segmented label="Animated scene" value={spec.bg} options={FX_SCENES} onChange={(bg) => patch({ bg, anim: spec.anim === 'none' ? 'flow' : spec.anim })} cols="grid-cols-3" />
+          </div>
           <div className="space-y-2">
             {spec.stops.map((st, i) => (
               <div key={i} className="grid grid-cols-[48px_1fr_auto] items-center gap-2 min-w-0">
@@ -362,18 +368,18 @@ export function EffectsStudio({ colors, brandName, logo }: { colors: BrandColors
               Add colour
             </button>
           </div>
-          {(spec.bg === 'linear' || spec.bg === 'conic') && <Slider id="fx-angle" label="Angle" value={spec.angle} min={0} max={360} unit="°" onChange={(angle) => patch({ angle })} />}
-          {(spec.bg === 'radial' || spec.bg === 'conic') && (
+          {(spec.bg === 'linear' || spec.bg === 'conic' || spec.bg === 'liquid' || spec.bg === 'bokeh') && <Slider id="fx-angle" label="Angle" value={spec.angle} min={0} max={360} unit="°" onChange={(angle) => patch({ angle })} />}
+          {(spec.bg === 'radial' || spec.bg === 'conic' || spec.bg === 'ripples') && (
             <>
               <Slider id="fx-cx" label="Centre X" value={spec.cx} min={0} max={100} unit="%" onChange={(cx) => patch({ cx })} />
               <Slider id="fx-cy" label="Centre Y" value={spec.cy} min={0} max={100} unit="%" onChange={(cy) => patch({ cy })} />
             </>
           )}
           {spec.bg === 'radial' && <Slider id="fx-size" label="Radius" value={spec.size} min={10} max={200} unit="%" onChange={(size) => patch({ size })} />}
-          {spec.bg === 'mesh' && (
+          {(spec.bg === 'mesh' || isScene(spec.bg)) && (
             <>
-              <Slider id="fx-blobs" label="Colour blobs" value={spec.blobs} min={2} max={8} onChange={(blobs) => patch({ blobs })} />
-              <Slider id="fx-blur" label="Softness" value={spec.blur} min={0} max={100} onChange={(blur) => patch({ blur })} />
+              <Slider id="fx-blobs" label={spec.bg === 'mesh' ? 'Colour blobs' : FX_SCENES.find((sc) => sc.id === spec.bg)?.count ?? 'Amount'} value={spec.blobs} min={2} max={8} onChange={(blobs) => patch({ blobs })} />
+              {spec.bg !== 'waves' && spec.bg !== 'ripples' && <Slider id="fx-blur" label="Softness" value={spec.blur} min={0} max={100} onChange={(blur) => patch({ blur })} />}
               <Slider id="fx-seed" label="Layout seed" value={spec.seed} min={0} max={200} onChange={(seed) => patch({ seed })} />
             </>
           )}
@@ -418,7 +424,14 @@ export function EffectsStudio({ colors, brandName, logo }: { colors: BrandColors
         </Section>
 
         <Section title="Animation">
-          <Segmented label="Animation" value={spec.anim} options={FX_ANIMS} onChange={(anim) => patch({ anim })} cols="grid-cols-3" />
+          {isScene(spec.bg) ? (
+            <label className="inline-flex items-center gap-2.5 min-h-[44px] text-xs font-medium text-neutral-700 cursor-pointer">
+              <input type="checkbox" checked={spec.anim !== 'none'} onChange={(e) => patch({ anim: e.target.checked ? 'flow' : 'none' })} className="w-4 h-4 accent-neutral-900" />
+              <span>Animate this scene</span>
+            </label>
+          ) : (
+            <Segmented label="Animation" value={spec.anim} options={FX_ANIMS} onChange={(anim) => patch({ anim })} cols="grid-cols-3" />
+          )}
           {hasAnim && (
             <>
               <div className="min-w-0">
