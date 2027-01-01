@@ -1,5 +1,7 @@
 import {
   ChangeEvent,
+  Fragment,
+  ReactNode,
   DragEvent,
   PointerEvent as ReactPointerEvent,
   useCallback,
@@ -225,6 +227,22 @@ const OP_SHORT_LABEL: Record<LogoOperation, string> = {
   cut: 'Cut',
   intersect: 'Int',
 };
+
+/** A fill is stacked right after one shape. When that shape is deleted, the fill slides down to the next shape below it. */
+function reanchorFills(prev: LogoDoc, next: LogoDoc): LogoDoc {
+  if (!next.fills || next.fills.length === 0) return next;
+  const nextIds = new Set(next.shapes.map((sh) => sh.id));
+  let changed = false;
+  const fills = next.fills.map((f) => {
+    if (typeof f.after !== 'string' || nextIds.has(f.after)) return f;
+    const pi = prev.shapes.findIndex((sh) => sh.id === f.after);
+    if (pi < 0) return f;
+    changed = true;
+    for (let k = pi - 1; k >= 0; k--) if (nextIds.has(prev.shapes[k].id)) return { ...f, after: prev.shapes[k].id };
+    return { ...f, after: null };
+  });
+  return changed ? { ...next, fills } : next;
+}
 
 function cloneDoc(doc: LogoDoc): LogoDoc {
   return {
@@ -599,7 +617,7 @@ export function LogoStudioView({
   const commitDoc = useCallback((next: LogoDoc) => {
     setHistory((h) => ({
       past: [...h.past.slice(-(MAX_HISTORY - 1)), h.present],
-      present: next,
+      present: reanchorFills(h.present, next),
       future: [],
     }));
     setIsDirty(true);
@@ -1590,6 +1608,50 @@ export function LogoStudioView({
   };
 
   /** Editor for the selected guide: numbers, golden scaling, straighten, duplicate, delete. */
+  // Fill stacking: slot -1 = below every layer, slot k = right above layer k (applied after it)
+  const fillSlot = (f: LogoFill): number => {
+    const n = doc.shapes.length;
+    if (f.after === null) return -1;
+    if (f.after === undefined) return n - 1;
+    const idx = doc.shapes.findIndex((sh) => sh.id === f.after);
+    return idx >= 0 ? idx : n - 1;
+  };
+  const moveFill = (id: string, dir: 1 | -1) => {
+    const n = doc.shapes.length;
+    commitDoc({
+      ...doc,
+      fills: (doc.fills ?? []).map((f) => {
+        if (f.id !== id) return f;
+        const slot = Math.max(-1, Math.min(n - 1, fillSlot(f) + dir));
+        return { ...f, after: slot < 0 ? null : doc.shapes[slot].id };
+      }),
+    });
+  };
+  const renderFillRow = (f: LogoFill) => {
+    const i = (doc.fills ?? []).findIndex((x) => x.id === f.id);
+    const slot = fillSlot(f);
+    return (
+      <li key={f.id} className={`flex items-center gap-0.5 rounded-md border pl-1 ${selFills.includes(f.id) ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
+        <button type="button" onClick={(e) => pickFill(f.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selFills.includes(f.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
+          <FillPenIcon className="w-4 h-4 shrink-0 text-neutral-500" />
+          <span className="truncate">Fill {i + 1}</span>
+        </button>
+        <button type="button" onClick={() => toggleFillOp(f.id)} title="Switch between Add and Cut" className="t-press px-2 min-h-[48px] min-w-[48px] rounded-md text-[11px] font-medium text-neutral-700 hover:bg-neutral-100">
+          {f.op === 'add' ? 'Add' : 'Cut'}
+        </button>
+        <button type="button" onClick={() => moveFill(f.id, 1)} disabled={slot >= doc.shapes.length - 1} title="Move up (acts later: shapes above it can cut it)" aria-label={`Move fill ${i + 1} up`} className="t-press inline-flex items-center justify-center min-w-[40px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 disabled:pointer-events-none">
+          <ArrowUpIcon className="w-3.5 h-3.5" />
+        </button>
+        <button type="button" onClick={() => moveFill(f.id, -1)} disabled={slot <= -1} title="Move down (acts earlier: shapes above it cut it)" aria-label={`Move fill ${i + 1} down`} className="t-press inline-flex items-center justify-center min-w-[40px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 disabled:pointer-events-none">
+          <ArrowDownIcon className="w-3.5 h-3.5" />
+        </button>
+        <button type="button" onClick={() => deleteFill(f.id)} aria-label={`Delete fill ${i + 1}`} className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100">
+          <TrashIcon className="w-4 h-4" />
+        </button>
+      </li>
+    );
+  };
+
   const renderGuideEditor = (id: string) => {
     const c = doc.guides?.circles.find((x) => x.id === id);
     const l = doc.guides?.lines.find((x) => x.id === id);
@@ -1902,7 +1964,7 @@ export function LogoStudioView({
       if (here.size > 0) next = fills.filter((f) => !here.has(f.id));
     } else if (!penFaceIsSet(x, y, g.snapshot)) {
       // latest action wins: drop older fills of this piece (also ones hidden under a later cut) and add a fresh one
-      next = [...fills.filter((f) => !here.has(f.id)), { id: newGuideId('fill'), op: wanted, cond, seed: [round1(x), round1(y)] as [number, number] }];
+      next = [...fills.filter((f) => !here.has(f.id)), { id: newGuideId('fill'), op: wanted, cond, seed: [round1(x), round1(y)] as [number, number], after: g.doc.shapes.length > 0 ? g.doc.shapes[g.doc.shapes.length - 1].id : null }];
     }
     if (next !== fills) {
       g.doc = { ...g.doc, fills: next.length > 0 ? next : undefined };
@@ -4515,20 +4577,6 @@ export function LogoStudioView({
                   </p>
                 ) : (
                   <ul className="space-y-1.5" aria-label="Logo layers from top to bottom">
-                      {(doc.fills ?? []).map((f, i) => (
-                        <li key={f.id} className={`flex items-center gap-1 rounded-md border pl-1 ${selFills.includes(f.id) ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
-                          <button type="button" onClick={(e) => pickFill(f.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selFills.includes(f.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
-                            <FillPenIcon className="w-4 h-4 shrink-0 text-neutral-500" />
-                            <span className="truncate">Fill {i + 1}</span>
-                          </button>
-                          <button type="button" onClick={() => toggleFillOp(f.id)} title="Switch between Add and Cut" className="t-press px-2 min-h-[48px] min-w-[48px] rounded-md text-[11px] font-medium text-neutral-700 hover:bg-neutral-100">
-                            {f.op === 'add' ? 'Add' : 'Cut'}
-                          </button>
-                          <button type="button" onClick={() => deleteFill(f.id)} aria-label={`Delete fill ${i + 1}`} className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100">
-                            <TrashIcon className="w-4 h-4" />
-                          </button>
-                        </li>
-                      ))}
                       {(doc.guides?.circles ?? []).map((c, i) => (
                         <li key={c.id} className={`flex flex-wrap items-center gap-1 rounded-md border pl-1 ${selectedGuideId === c.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
                           <button type="button" onClick={(e) => pickGuide(c.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selGuides.includes(c.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
@@ -4554,6 +4602,14 @@ export function LogoStudioView({
                         </li>
                       ))}
                     {layerEntries.map((entry) => {
+                      const lo = entry.type === 'group' ? entry.minIndex : entry.index;
+                      const hi = entry.type === 'group' ? entry.maxIndex : entry.index;
+                      const aboveHere = (doc.fills ?? []).filter((f) => {
+                        const sl = fillSlot(f);
+                        // a fill sits right above the entry that contains the layer it is stacked on
+                        return sl >= lo && sl <= hi;
+                      });
+                      const node = ((): ReactNode => {
                       if (entry.type === 'group') {
                         const isCollapsed = Boolean(collapsedGroups[entry.groupId]);
                         const groupShapeIds = entry.items.map((it) => it.shape.id);
@@ -4842,7 +4898,15 @@ export function LogoStudioView({
                           </button>
                         </li>
                       );
+                      })();
+                      return (
+                        <Fragment key={entry.type === 'group' ? `g-${entry.groupId}` : `s-${entry.shape.id}`}>
+                          {aboveHere.map(renderFillRow)}
+                          {node}
+                        </Fragment>
+                      );
                     })}
+                    {(doc.fills ?? []).filter((f) => fillSlot(f) < 0 || doc.shapes.length === 0).map(renderFillRow)}
                   </ul>
                 )}
               </div>

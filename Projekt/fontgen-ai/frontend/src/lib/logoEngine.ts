@@ -713,8 +713,8 @@ export function compileLogo(doc: LogoDoc): CompiledLogo {
   const visibleExpanded: LogoShape[] = [];
   let accum: CPath[] = [];
 
-  for (const shape of doc.shapes) {
-    if (shape.visible === false) continue;
+  const processShape = (shape: LogoShape) => {
+    if (shape.visible === false) return;
 
     const sym: SymmetryMode =
       shape.symmetry && shape.symmetry !== 'none' ? shape.symmetry : doc.symmetry;
@@ -725,7 +725,7 @@ export function compileLogo(doc: LogoDoc): CompiledLogo {
     for (const ls of layerShapes) {
       layerPaths.push(...shapeToClipperPaths(ls));
     }
-    if (layerPaths.length === 0) continue;
+    if (layerPaths.length === 0) return;
 
     if (shape.op === 'add') {
       const clipper = new ClipperLib.Clipper();
@@ -772,12 +772,12 @@ export function compileLogo(doc: LogoDoc): CompiledLogo {
         accum = next as CPath[];
       }
     }
-  }
+    };
 
-  // Pen fills: regions between the construction guides, applied after the shapes (mirrored by the document symmetry)
-  for (const fill of doc.fills ?? []) {
+  // Pen fills: regions between the construction guides (mirrored by the document symmetry); stacked with the shapes via fill.after
+  const applyFill = (fill: NonNullable<LogoDoc['fills']>[number]) => {
     let layer: CPath[] = fillPaths(doc.guides, fill) as CPath[];
-    if (layer.length === 0) continue;
+    if (layer.length === 0) return;
     const sym = doc.symmetry;
     if (sym === 'vertical' || sym === 'quad') layer = [...layer, ...(mirrorPaths(layer, 'x') as CPath[])];
     if (sym === 'horizontal' || sym === 'quad') layer = [...layer, ...(mirrorPaths(layer, 'y') as CPath[])];
@@ -789,7 +789,7 @@ export function compileLogo(doc: LogoDoc): CompiledLogo {
         clipper.AddPaths(layer, ClipperLib.PolyType.ptClip, true);
       }
     } else {
-      if (accum.length === 0) continue;
+      if (accum.length === 0) return;
       clipper.AddPaths(accum, ClipperLib.PolyType.ptSubject, true);
       clipper.AddPaths(layer, ClipperLib.PolyType.ptClip, true);
     }
@@ -801,7 +801,17 @@ export function compileLogo(doc: LogoDoc): CompiledLogo {
       ClipperLib.PolyFillType.pftNonZero
     );
     accum = next as CPath[];
+    };
+
+  const fills = doc.fills ?? [];
+  const shapeIds = new Set(doc.shapes.map((sh) => sh.id));
+  for (const f of fills) if (f.after === null) applyFill(f);
+  for (const shape of doc.shapes) {
+    processShape(shape);
+    for (const f of fills) if (f.after === shape.id) applyFill(f);
   }
+  // legacy fills (no anchor) and fills whose anchor layer is gone are applied last
+  for (const f of fills) if (f.after === undefined || (f.after !== null && !shapeIds.has(f.after))) applyFill(f);
 
   if (accum.length === 0) {
     return {

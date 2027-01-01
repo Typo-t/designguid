@@ -47,6 +47,8 @@ export interface LogoFill {
   op: 'add' | 'cut';
   cond: FillCondition[];
   seed: [number, number];
+  /** Stacking: the fill is applied right after the shape with this id; null = before all shapes; undefined = after all shapes. */
+  after?: string | null;
 }
 
 export const MAX_GUIDES = 60;
@@ -93,7 +95,10 @@ export function sanitizeFills(raw: unknown): LogoFill[] | undefined {
     for (const c of o.cond.slice(0, MAX_GUIDES * 2)) {
       if (c && typeof c === 'object' && typeof (c as FillCondition).id === 'string') cond.push({ id: (c as FillCondition).id, side: Boolean((c as FillCondition).side) });
     }
-    out.push({ id: o.id.slice(0, 40), op: o.op === 'cut' ? 'cut' : 'add', cond, seed: [num(o.seed[0]), num(o.seed[1])] });
+    const fill: LogoFill = { id: o.id.slice(0, 40), op: o.op === 'cut' ? 'cut' : 'add', cond, seed: [num(o.seed[0]), num(o.seed[1])] };
+    if (o.after === null) fill.after = null;
+    else if (typeof o.after === 'string') fill.after = o.after.slice(0, 60);
+    out.push(fill);
   }
   return out.length ? out : undefined;
 }
