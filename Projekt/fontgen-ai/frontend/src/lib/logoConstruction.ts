@@ -232,6 +232,22 @@ export function pointInPathD(d: string, x: number, y: number): boolean {
   return inside;
 }
 
+/**
+ * The fills that cover the point (x, y): same condition AND the same connected piece.
+ * A condition can describe several disconnected pieces; only the piece a fill was made in (its seed) counts.
+ */
+export function fillsAt(guides: LogoGuides | undefined, fills: LogoFill[] | undefined, x: number, y: number): LogoFill[] {
+  if (!guides || !fills || fills.length === 0) return [];
+  const key = conditionKey(conditionsAt(guides, x, y));
+  return fills.filter((f) => conditionKey(f.cond) === key && pointInPathD(pathsToD(regionPaths(guides, f.cond, f.seed)), x, y));
+}
+
+/** Identity of the piece under the pointer (used to paint every piece once per stroke). */
+export function faceKeyAt(guides: LogoGuides, x: number, y: number): string {
+  const cond = conditionsAt(guides, x, y);
+  return conditionKey(cond) + '@' + pathsToD(regionPaths(guides, cond, [x, y])).slice(0, 48);
+}
+
 // ── snapping ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 type P = [number, number];

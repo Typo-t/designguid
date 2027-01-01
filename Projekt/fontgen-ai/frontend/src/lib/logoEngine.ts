@@ -4,7 +4,7 @@ import { LogoFill, LogoGuides, fillPaths, mirrorPaths } from './logoConstruction
 export const VIEWBOX_SIZE = 1000;
 export const CENTER = 500;
 
-export type LogoGridType = 'square' | 'iso' | 'golden';
+export type LogoGridType = 'square' | 'iso' | 'golden' | 'free';
 export type SymmetryMode = 'none' | 'vertical' | 'horizontal' | 'quad';
 export type LogoShapeKind = 'circle' | 'rect' | 'polygon' | 'line';
 export type LogoOperation = 'add' | 'cut' | 'intersect';
@@ -95,6 +95,9 @@ export function getGridPoints(grid: LogoGridType, steps: number): [number, numbe
   const safeSteps = Math.max(2, Math.round(steps));
   const pts: [number, number][] = [];
 
+  // 'free': no grid at all
+  if (grid === 'free') return pts;
+
   if (grid === 'square') {
     const step = VIEWBOX_SIZE / safeSteps;
     for (let iy = 0; iy <= safeSteps; iy++) {
@@ -149,6 +152,9 @@ export function snapToGrid(
   steps: number
 ): [number, number] {
   const safeSteps = Math.max(2, Math.round(steps));
+
+  // 'free': the pointer position is used as it is (only rounded)
+  if (grid === 'free') return [round1(clamp(x, 0, VIEWBOX_SIZE)), round1(clamp(y, 0, VIEWBOX_SIZE))];
 
   if (grid === 'square') {
     const step = VIEWBOX_SIZE / safeSteps;

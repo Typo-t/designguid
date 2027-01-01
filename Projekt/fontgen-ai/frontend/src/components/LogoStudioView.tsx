@@ -36,6 +36,8 @@ import {
   conditionsAt,
   emptyGuides,
   exportConstructionSvg,
+  faceKeyAt,
+  fillsAt,
   guideCount,
   guideSnapPoints,
   pathsToD,
@@ -173,6 +175,13 @@ type DragInteraction =
       startSvgY: number;
       originX: number;
       originY: number;
+    }
+  | {
+      type: 'scale-trace';
+      cx: number;
+      cy: number;
+      startDist: number;
+      originScale: number;
     };
 
 interface ShapeBounds {
@@ -366,6 +375,9 @@ export function LogoStudioView({
   const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
 
   const [traceImage, setTraceImage] = useState<LogoTraceImage | null>(null);
+  // Trace edit mode: the reference image gets a frame with handles; drag it to move, drag a corner to scale
+  const [traceEdit, setTraceEdit] = useState(false);
+  const [traceNat, setTraceNat] = useState<{ w: number; h: number } | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const [inspectorTab, setInspectorTab] = useState<'design' | 'layers' | 'preview'>('design');
@@ -947,6 +959,7 @@ export function LogoStudioView({
 
   // Tool & Operation switching
   const selectTool = useCallback((next: ToolId) => {
+    setTraceEdit(false);
     setTool(next);
     setDrawDraft(null);
     setGuideDraft(null);
@@ -980,6 +993,11 @@ export function LogoStudioView({
           target.isContentEditable);
 
       if (e.key === 'Escape') {
+        if (traceEdit) {
+          setTraceEdit(false);
+          dragRef.current = null;
+          return;
+        }
         if (templatesOpen) {
           setTemplatesOpen(false);
           return;
@@ -1183,7 +1201,7 @@ export function LogoStudioView({
         pasteFallbackTimerRef.current = null;
       }
     };
-  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selGuides, selFills]);
+  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selGuides, selFills, traceEdit]);
 
   // Pointer coordinate mapping
   const clientToSvg = useCallback((clientX: number, clientY: number): [number, number] => {
@@ -1727,9 +1745,8 @@ export function LogoStudioView({
   /** Is this region already set the way the pen would set it (visibly filled for Add, cut out for Cut)? Then a click erases it instead. */
   const penFaceIsSet = (x: number, y: number, d: LogoDoc = doc): boolean => {
     if (!d.guides) return false;
-    const key = conditionKey(conditionsAt(d.guides, x, y));
     const wanted: 'add' | 'cut' = opMode === 'cut' ? 'cut' : 'add';
-    const mine = (d.fills ?? []).filter((f) => conditionKey(f.cond) === key && f.op === wanted);
+    const mine = fillsAt(d.guides, d.fills, x, y).filter((f) => f.op === wanted);
     if (mine.length === 0) return false;
     return wanted === 'cut' ? true : pointInPathD(d === doc ? compiled.pathD : compileLogo(d).pathD, x, y);
   };
@@ -1739,18 +1756,19 @@ export function LogoStudioView({
     const g = guideGesture.current;
     if (!g || g.type !== 'pen' || !g.doc.guides) return;
     const cond = conditionsAt(g.doc.guides, x, y);
-    const key = conditionKey(cond);
-    if (g.painted.has(key)) return;
-    g.painted.add(key);
+    const faceKey = faceKeyAt(g.doc.guides, x, y);
+    if (g.painted.has(faceKey)) return;
+    g.painted.add(faceKey);
     const fills = g.doc.fills ?? [];
     const wanted: 'add' | 'cut' = opMode === 'cut' ? 'cut' : 'add';
-    const same = (f: LogoFill) => conditionKey(f.cond) === key;
+    // only fills of exactly this piece count (a condition can describe several separate pieces)
+    const here = new Set(fillsAt(g.doc.guides, fills, x, y).map((f) => f.id));
     let next = fills;
     if (g.mode === 'erase') {
-      if (fills.some(same)) next = fills.filter((f) => !same(f));
+      if (here.size > 0) next = fills.filter((f) => !here.has(f.id));
     } else if (!penFaceIsSet(x, y, g.snapshot)) {
-      // latest action wins: drop older fills of this region (also ones that are hidden under a later cut) and add a fresh one
-      next = [...fills.filter((f) => !same(f)), { id: newGuideId('fill'), op: wanted, cond, seed: [round1(x), round1(y)] as [number, number] }];
+      // latest action wins: drop older fills of this piece (also ones hidden under a later cut) and add a fresh one
+      next = [...fills.filter((f) => !here.has(f.id)), { id: newGuideId('fill'), op: wanted, cond, seed: [round1(x), round1(y)] as [number, number] }];
     }
     if (next !== fills) {
       g.doc = { ...g.doc, fills: next.length > 0 ? next : undefined };
@@ -1782,10 +1800,71 @@ export function LogoStudioView({
   };
 
   // Canvas pointer handlers
+  // natural size of the trace image (for an exact frame)
+  useEffect(() => {
+    if (!traceImage) {
+      setTraceNat(null);
+      setTraceEdit(false);
+      return;
+    }
+    let alive = true;
+    const img = new Image();
+    img.onload = () => alive && setTraceNat({ w: img.naturalWidth || 1, h: img.naturalHeight || 1 });
+    img.src = traceImage.dataUrl;
+    return () => {
+      alive = false;
+    };
+  }, [traceImage?.dataUrl]);
+
+  /** Frame of the trace image in canvas space: the four corners plus the centre, after move / scale / rotation. */
+  const traceFrame = useMemo(() => {
+    if (!traceImage) return null;
+    const nw = traceNat?.w ?? 1, nh = traceNat?.h ?? 1;
+    const fit = Math.min(VIEWBOX_SIZE / nw, VIEWBOX_SIZE / nh);
+    const dw = nw * fit, dh = nh * fit;
+    const x0 = (VIEWBOX_SIZE - dw) / 2, y0 = (VIEWBOX_SIZE - dh) / 2;
+    const rad = (traceImage.rotation * Math.PI) / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    const toCanvas = (lx: number, ly: number): [number, number] => {
+      const ax = (lx - CENTER) * traceImage.scale, ay = (ly - CENTER) * traceImage.scale;
+      return [traceImage.x + ax * cos - ay * sin, traceImage.y + ax * sin + ay * cos];
+    };
+    const toLocal = (px: number, py: number): [number, number] => {
+      const dx = px - traceImage.x, dy = py - traceImage.y;
+      return [CENTER + (dx * cos + dy * sin) / traceImage.scale, CENTER + (-dx * sin + dy * cos) / traceImage.scale];
+    };
+    const corners = [toCanvas(x0, y0), toCanvas(x0 + dw, y0), toCanvas(x0 + dw, y0 + dh), toCanvas(x0, y0 + dh)];
+    return { corners, toLocal, box: [x0, y0, dw, dh] as const };
+  }, [traceImage, traceNat]);
+
+  const beginTraceEdit = (rawX: number, rawY: number, e: ReactPointerEvent<SVGSVGElement>) => {
+    if (!traceImage || !traceFrame) return;
+    const rect = svgRef.current?.getBoundingClientRect();
+    const unit = rect && rect.width > 0 ? VIEWBOX_SIZE / rect.width : 1; // canvas units per screen pixel
+    const reach = (e.pointerType === 'touch' ? 28 : 18) * unit;
+    const corner = traceFrame.corners.find(([cx, cy]) => Math.hypot(rawX - cx, rawY - cy) < reach);
+    if (corner) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragRef.current = { type: 'scale-trace', cx: traceImage.x, cy: traceImage.y, startDist: Math.max(10, Math.hypot(rawX - traceImage.x, rawY - traceImage.y)), originScale: traceImage.scale };
+      return;
+    }
+    const [lx, ly] = traceFrame.toLocal(rawX, rawY);
+    const [bx, by, bw, bh] = traceFrame.box;
+    if (lx >= bx && lx <= bx + bw && ly >= by && ly <= by + bh) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragRef.current = { type: 'move-trace', startSvgX: rawX, startSvgY: rawY, originX: traceImage.x, originY: traceImage.y };
+    }
+  };
+
   const handleCanvasPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
     const [rawX, rawY] = clientToSvg(e.clientX, e.clientY);
     const [sx, sy] = snapPoint(rawX, rawY, e.altKey);
+
+    if (traceEdit && traceImage) {
+      beginTraceEdit(rawX, rawY, e);
+      return;
+    }
 
     if (tool === 'pen') {
       if (e.ctrlKey || e.metaKey) {
@@ -1973,6 +2052,12 @@ export function LogoStudioView({
       setHoverSnap(null);
     }
 
+    if (dragRef.current?.type === 'scale-trace') {
+      const d = dragRef.current;
+      const next = clamp((d.originScale * Math.hypot(rawX - d.cx, rawY - d.cy)) / d.startDist, 0.05, 6);
+      setTraceImage((prev) => (prev ? { ...prev, scale: Math.round(next * 1000) / 1000 } : null));
+      return;
+    }
     if (guideGesture.current && guideGesture.current.type !== 'pen') {
       moveGuide(rawX, rawY, snapped, e);
       return;
@@ -2241,6 +2326,7 @@ export function LogoStudioView({
   // Grid geometry memoization
   const gridGeometry = useMemo(() => {
     const steps = Math.max(4, Math.round(doc.gridSteps));
+    if (doc.grid === 'free') return { type: 'free' as const };
     if (doc.grid === 'square') {
       const lines: number[] = [];
       const step = VIEWBOX_SIZE / steps;
@@ -2494,6 +2580,7 @@ export function LogoStudioView({
     { id: 'square', label: 'Square' },
     { id: 'iso', label: 'Iso' },
     { id: 'golden', label: 'Golden' },
+    { id: 'free', label: 'Free' },
   ];
 
   const symmetryOptions: { id: SymmetryMode; label: string }[] = [
@@ -2725,7 +2812,7 @@ export function LogoStudioView({
             }}
             onDoubleClick={handleCanvasDoubleClick}
             className={`block aspect-square w-full max-h-[58svh] sm:max-h-[calc(100svh-230px)] min-h-[280px] sm:min-h-[420px] mx-auto select-none touch-none ${
-              tool === 'select' ? 'cursor-default' : 'cursor-crosshair'
+              traceEdit ? 'cursor-move' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair'
             }`}
             role="application"
             aria-label="Interactive magnetic grid logo canvas"
@@ -2744,6 +2831,15 @@ export function LogoStudioView({
                 className="pointer-events-none"
               />
             )}
+            {traceEdit && traceImage && traceFrame && (
+              <g className="pointer-events-none" aria-label="Trace image frame">
+                <polygon points={traceFrame.corners.map(([cx, cy]) => `${cx},${cy}`).join(' ')} fill="rgba(37,99,235,0.05)" stroke="#2563eb" strokeWidth={2.5} strokeDasharray="10 6" vectorEffect="non-scaling-stroke" />
+                {traceFrame.corners.map(([cx, cy], i) => (
+                  <rect key={i} x={cx - 11} y={cy - 11} width={22} height={22} fill="#ffffff" stroke="#2563eb" strokeWidth={3} />
+                ))}
+                <circle cx={traceImage.x} cy={traceImage.y} r={6} fill="#2563eb" />
+              </g>
+            )}
 
             {/* Layer 2: Magnetic Construction Grid */}
             <g className="pointer-events-none" aria-hidden="true">
@@ -2757,6 +2853,13 @@ export function LogoStudioView({
                   ))}
                   <line x1={CENTER} y1={0} x2={CENTER} y2={VIEWBOX_SIZE} stroke="#cfc9be" strokeWidth={1.25} />
                   <line x1={0} y1={CENTER} x2={VIEWBOX_SIZE} y2={CENTER} stroke="#cfc9be" strokeWidth={1.25} />
+                </>
+              )}
+
+              {gridGeometry.type === 'free' && (
+                <>
+                  <line x1={CENTER} y1={0} x2={CENTER} y2={VIEWBOX_SIZE} stroke="#e7e3dc" strokeWidth={1} />
+                  <line x1={0} y1={CENTER} x2={VIEWBOX_SIZE} y2={CENTER} stroke="#e7e3dc" strokeWidth={1} />
                 </>
               )}
 
@@ -3208,6 +3311,28 @@ export function LogoStudioView({
             />
           ))}
           </div>
+          {traceImage && (
+            <button
+              type="button"
+              onClick={() => {
+                setTraceEdit((v) => !v);
+                if (!traceEdit) setTraceImage((prev) => (prev ? { ...prev, locked: false } : prev));
+              }}
+              aria-pressed={traceEdit}
+              title="Move and scale the trace image on the canvas"
+              className={`t-press absolute right-8 top-8 z-20 inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border text-xs font-medium shadow-elevation-2 ${
+                traceEdit ? 'border-primary-600 bg-primary-600 text-white' : 'border-neutral-200 bg-surface/95 text-neutral-800 hover:bg-neutral-50'
+              }`}
+            >
+              <ImageIcon className="w-4 h-4 shrink-0" />
+              <span>{traceEdit ? 'Done' : 'Adjust trace'}</span>
+            </button>
+          )}
+          {traceEdit && (
+            <div className="pointer-events-none absolute inset-x-2 bottom-8 rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
+              Trace mode: drag the image to move it, drag a corner handle to scale it. Esc or Done leaves the mode.
+            </div>
+          )}
           {tool === 'pen' && (
             <div className="absolute left-8 top-8 inline-flex p-1 rounded-md bg-surface/95 border border-neutral-200 shadow-elevation-2 gap-1" role="group" aria-label="Pen mode">
               {(['fill', 'erase'] as const).map((m) => (
@@ -3225,7 +3350,7 @@ export function LogoStudioView({
               ))}
             </div>
           )}
-          {(tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (
+          {!traceEdit && (tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (
             <div className="pointer-events-none absolute inset-x-2 bottom-8 rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
               {tool === 'guide-circle' && 'Guide circle: drag from one corner to the opposite one (any direction; Alt = from the centre). Snaps to centres, intersections and tangents. Drag a circle to move it; select it, then drag a square handle to resize. Delete removes the selected guide.'}
               {tool === 'guide-line' && 'Guide line: drag from one point to another (Shift = 15° steps). Drag an end point or the line to edit.'}
@@ -3707,7 +3832,7 @@ export function LogoStudioView({
                         <span>Grid</span>
                       </span>
                       <div
-                        className="grid grid-cols-3 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5 min-w-0"
+                        className="grid grid-cols-4 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5 min-w-0"
                         role="group"
                         aria-label="Construction grid"
                       >
@@ -3728,7 +3853,10 @@ export function LogoStudioView({
                         ))}
                       </div>
 
-                      <div className="space-y-1 min-w-0">
+                      {doc.grid === 'free' && (
+                        <p className="text-[11px] text-neutral-500">Free: no grid. Shapes follow the pointer exactly; guides and the centre lines still snap. Alt is not needed.</p>
+                      )}
+                      <div className={`space-y-1 min-w-0 ${doc.grid === 'free' ? 'hidden' : ''}`}>
                         <label htmlFor="grid-density" className="block text-xs font-medium text-neutral-600">
                           Density: {doc.gridSteps}×{doc.gridSteps}
                         </label>
@@ -4028,6 +4156,19 @@ export function LogoStudioView({
 
                           {traceImage && (
                             <div className="space-y-2.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTraceEdit((v) => !v);
+                                  if (!traceEdit) setTraceImage((prev) => (prev ? { ...prev, locked: false } : prev));
+                                }}
+                                aria-pressed={traceEdit}
+                                className={`t-press w-full inline-flex items-center justify-center gap-2 px-3 min-h-[44px] rounded-md border text-xs font-medium ${
+                                  traceEdit ? 'border-primary-600 bg-primary-600 text-white' : 'border-neutral-300 bg-surface text-neutral-900 hover:bg-neutral-50'
+                                }`}
+                              >
+                                {traceEdit ? 'Done adjusting' : 'Move & scale on canvas'}
+                              </button>
                               <div>
                                 <label htmlFor="trace-opacity" className="block text-xs font-medium text-neutral-700">
                                   Opacity: {Math.round(traceImage.opacity * 100)}%
