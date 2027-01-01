@@ -379,3 +379,11 @@ of a line) plus a seed point, so it follows the guides when they move. `compileL
 by every guide, only the connected piece at the seed) and applies it after the shapes (Add or Cut, mirrored by the document symmetry).
 Snapping to centres, quadrant points, intersections and tangents; radius snaps to tangency and equal size; spiral generator; construction
 sheet export (logo + guides). Guides and fills are not part of the clean SVG export. Method notes: `GUIDES/03_EXECUTION/logo.md` §5.
+
+## Gradients & textures (Brand Kit)
+
+The Brand Kit page has a second tool, **Gradients & textures**: linear, radial, conic and mesh gradients with up to six colours, a texture overlay
+(grain, clouds, paper, halftone, lines, grid, waves) with intensity / scale / contrast / blend mode, and animation (flow, spin, pulse, hue shift,
+shimmer). Everything is generated locally from one spec (`src/lib/effects.ts`): download an animated or static **SVG**, a **PNG** (1x / 2x), or copy /
+download **CSS**, **HTML** or a **React** component. The CSS uses native gradients plus a tiny inline texture tile (no external files) and respects
+`prefers-reduced-motion`. "Use brand colours" fills the gradient from the current kit; the last look is remembered in the browser.

@@ -22,6 +22,7 @@ import {
 } from '../lib/logoEngine';
 import { downloadFont } from '../services/api';
 import { ContrastColorPicker } from './ContrastColorPicker';
+import { EffectsStudio } from './EffectsStudio';
 import {
   AlertIcon,
   ArchiveIcon,
@@ -344,6 +345,8 @@ export function BrandKitView({
   const [copiedTokens, setCopiedTokens] = useState(false);
   const [zipBusy, setZipBusy] = useState(false);
   const [builderTab, setBuilderTab] = useState<BuilderTab>('logo');
+  // the page has two tools: the kit builder and the gradient & texture studio
+  const [studioMode, setStudioMode] = useState<'kit' | 'effects'>('kit');
   const [showcaseTab, setShowcaseTab] = useState<ShowcaseTab>('lockups');
 
   const activeFaceRef = useRef<FontFace | null>(null);
@@ -687,8 +690,30 @@ export function BrandKitView({
   ];
 
   return (
-    <div className="t-panel-reveal min-w-0 overflow-x-hidden">
-      <div className="grid grid-cols-1 lg:grid-cols-[390px_1fr] xl:grid-cols-[430px_1fr] gap-6 lg:gap-8 items-start min-w-0">
+    <div className={`t-panel-reveal min-w-0 ${studioMode === 'effects' ? '' : 'overflow-x-hidden'}`}>
+      <div className="mb-4 grid grid-cols-2 gap-1 p-1 rounded-md bg-neutral-100 border border-neutral-200 max-w-md" role="tablist" aria-label="Brand Kit tools">
+        {(
+          [
+            { id: 'kit', label: 'Brand kit' },
+            { id: 'effects', label: 'Gradients & textures' },
+          ] as const
+        ).map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            role="tab"
+            aria-selected={studioMode === m.id}
+            onClick={() => setStudioMode(m.id)}
+            className={`t-press min-h-[48px] px-3 rounded-md text-xs font-semibold transition-colors ${
+              studioMode === m.id ? 'bg-neutral-900 text-neutral-50 shadow-elevation-1' : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'
+            }`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+      {studioMode === 'effects' && <EffectsStudio colors={colors} brandName={brandName} />}
+      <div className={`grid grid-cols-1 lg:grid-cols-[390px_1fr] xl:grid-cols-[430px_1fr] gap-6 lg:gap-8 items-start min-w-0 ${studioMode === 'effects' ? 'hidden' : ''}`}>
         {/* LEFT COLUMN — ONE Tabbed Builder Card */}
         <section
           className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 overflow-hidden flex flex-col min-w-0"
