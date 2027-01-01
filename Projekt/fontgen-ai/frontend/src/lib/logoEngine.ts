@@ -813,7 +813,7 @@ export function compileLogo(doc: LogoDoc): CompiledLogo {
   const applyFill = (fill: NonNullable<LogoDoc['fills']>[number]) => {
     let layer: CPath[] = fillPaths(doc.guides, fill) as CPath[];
     if (layer.length === 0) return;
-    const sym = doc.symmetry;
+    const sym: SymmetryMode = fill.symmetry && fill.symmetry !== 'none' ? fill.symmetry : doc.symmetry;
     if (sym === 'vertical' || sym === 'quad') layer = [...layer, ...(mirrorPaths(layer, 'x') as CPath[])];
     if (sym === 'horizontal' || sym === 'quad') layer = [...layer, ...(mirrorPaths(layer, 'y') as CPath[])];
     const clipper = new ClipperLib.Clipper();

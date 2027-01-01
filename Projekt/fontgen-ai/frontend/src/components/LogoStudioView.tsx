@@ -1051,13 +1051,23 @@ export function LogoStudioView({
 
   const setSelectedSymmetry = useCallback(
     (mode: SymmetryMode) => {
-      if (selectedShapes.length === 0) return;
+      if (selectedShapes.length + selGuides.length + selFills.length === 0) return;
+      const gset = new Set(selGuides), fset = new Set(selFills);
       commitDoc({
         ...doc,
         shapes: doc.shapes.map((s) => (selectedSet.has(s.id) ? { ...s, symmetry: mode } : s)),
+        ...(doc.guides
+          ? {
+              guides: {
+                circles: doc.guides.circles.map((c) => (gset.has(c.id) ? { ...c, symmetry: mode } : c)),
+                lines: doc.guides.lines.map((l) => (gset.has(l.id) ? { ...l, symmetry: mode } : l)),
+              },
+            }
+          : {}),
+        ...(doc.fills ? { fills: doc.fills.map((f) => (fset.has(f.id) ? { ...f, symmetry: mode } : f)) } : {}),
       });
     },
-    [commitDoc, doc, selectedSet, selectedShapes.length]
+    [commitDoc, doc, selFills, selGuides, selectedSet, selectedShapes.length]
   );
 
   const copiedShapesRef = useRef<LogoShape[]>([]);
@@ -3035,10 +3045,15 @@ export function LogoStudioView({
     selectedShapes.some((s) => s.symmetry === 'horizontal' || s.symmetry === 'quad');
 
   const commonSelectedSymmetry: SymmetryMode | null = useMemo(() => {
-    if (selectedShapes.length === 0) return null;
-    const first: SymmetryMode = selectedShapes[0].symmetry ?? 'none';
-    return selectedShapes.every((s) => (s.symmetry ?? 'none') === first) ? first : null;
-  }, [selectedShapes]);
+    const all: SymmetryMode[] = [
+      ...selectedShapes.map((s) => s.symmetry ?? 'none'),
+      ...(doc.guides?.circles ?? []).filter((c) => selGuides.includes(c.id)).map((c) => c.symmetry ?? 'none'),
+      ...(doc.guides?.lines ?? []).filter((l) => selGuides.includes(l.id)).map((l) => l.symmetry ?? 'none'),
+      ...(doc.fills ?? []).filter((f) => selFills.includes(f.id)).map((f) => f.symmetry ?? 'none'),
+    ];
+    if (all.length === 0) return null;
+    return all.every((m) => m === all[0]) ? all[0] : null;
+  }, [doc.fills, doc.guides, selFills, selGuides, selectedShapes]);
 
   const commonSelectedOp: LogoOperation | null = useMemo(() => {
     if (selectedShapes.length === 0) return null;
@@ -3483,8 +3498,9 @@ export function LogoStudioView({
                 })}
               </g>
             )}
-            {doc.guides && doc.symmetry !== 'none' && (showGuides || tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (() => {
+            {doc.guides && (showGuides || tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (() => {
               const m = mirroredGuides(doc.guides, doc.symmetry);
+              if (m.circles.length + m.lines.length === 0) return null;
               return (
                 <g className="pointer-events-none" aria-hidden="true" opacity={0.5}>
                   {m.circles.map((c) => (
@@ -4343,7 +4359,7 @@ export function LogoStudioView({
                       <div className="grid grid-cols-2 gap-1.5 min-w-0">
                         <button
                           type="button"
-                          onClick={() => mirrorSelectedCopy('x')}
+                          onClick={() => mirrorCopySel('x')}
                           title="Create a horizontally mirrored copy across the canvas center"
                           className="t-press min-w-0 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
                         >
@@ -4351,7 +4367,7 @@ export function LogoStudioView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => mirrorSelectedCopy('y')}
+                          onClick={() => mirrorCopySel('y')}
                           title="Create a vertically mirrored copy across the canvas center"
                           className="t-press min-w-0 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
                         >
@@ -4359,16 +4375,16 @@ export function LogoStudioView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => flipSelectedInPlace('x')}
-                          title="Flip selected shapes horizontally in place"
+                          onClick={() => flipSel('x')}
+                          title="Flip the selection (shapes, guides, fills) horizontally in place"
                           className="t-press min-w-0 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
                         >
                           Flip X
                         </button>
                         <button
                           type="button"
-                          onClick={() => flipSelectedInPlace('y')}
-                          title="Flip selected shapes vertically in place"
+                          onClick={() => flipSel('y')}
+                          title="Flip the selection (shapes, guides, fills) vertically in place"
                           className="t-press min-w-0 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50"
                         >
                           Flip Y
@@ -4404,6 +4420,29 @@ export function LogoStudioView({
                 ) : (
                   /* CANVAS & TRACING SETTINGS */
                   <div className="t-panel-reveal space-y-4 min-w-0">
+                    {selGuides.length + selFills.length > 0 && (
+                      <div className="space-y-2.5 pb-3 border-b border-neutral-200 min-w-0" role="group" aria-label="Mirror selected guides and fills">
+                        <span className="block text-xs font-bold uppercase tracking-wider text-orange-700">
+                          {selGuides.length} guide{selGuides.length === 1 ? '' : 's'}{selFills.length > 0 ? ` · ${selFills.length} fill${selFills.length === 1 ? '' : 's'}` : ''} selected
+                        </span>
+                        <div className="grid grid-cols-2 gap-1.5 min-w-0">
+                          <button type="button" onClick={() => mirrorCopySel('x')} title="Mirrored copy across the canvas centre (left-right)" className="t-press min-w-0 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50">Mirror X</button>
+                          <button type="button" onClick={() => mirrorCopySel('y')} title="Mirrored copy across the canvas centre (top-bottom)" className="t-press min-w-0 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50">Mirror Y</button>
+                          <button type="button" onClick={() => flipSel('x')} title="Flip in place (left-right)" className="t-press min-w-0 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50">Flip X</button>
+                          <button type="button" onClick={() => flipSel('y')} title="Flip in place (top-bottom)" className="t-press min-w-0 px-2.5 min-h-[44px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50">Flip Y</button>
+                        </div>
+                        <div className="space-y-1 min-w-0">
+                          <span className="block text-xs font-medium text-neutral-600">Live Mirror</span>
+                          <div className="grid grid-cols-4 p-1 rounded-md bg-neutral-100 border border-neutral-200 gap-0.5 min-w-0" role="group" aria-label="Live mirror for the selected guides and fills">
+                            {symmetryOptions.map((opt) => (
+                              <button key={opt.id} type="button" onClick={() => setSelectedSymmetry(opt.id)} aria-pressed={commonSelectedSymmetry === opt.id} className={`t-press min-w-0 min-h-[44px] rounded-sm text-xs font-medium transition-colors ${commonSelectedSymmetry === opt.id ? 'bg-neutral-900 text-neutral-50' : 'text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70'}`}>
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                     {selectedGuideId && renderGuideEditor(selectedGuideId) && (
                       <div className="space-y-2 pb-3 border-b border-neutral-200 min-w-0">
                         <div className="flex items-center justify-between gap-2">

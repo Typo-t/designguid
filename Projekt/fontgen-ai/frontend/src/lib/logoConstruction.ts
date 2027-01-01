@@ -10,6 +10,9 @@ import ClipperLib from 'clipper-lib';
 
 /** Must equal SCALE in logoEngine.ts (Clipper works on integers). */
 export const CLIP_SCALE = 10;
+export type Sym = 'none' | 'vertical' | 'horizontal' | 'quad';
+const SYMS: Sym[] = ['none', 'vertical', 'horizontal', 'quad'];
+const asSym = (v: unknown): Sym | undefined => (typeof v === 'string' && (SYMS as string[]).includes(v) ? (v as Sym) : undefined);
 const SIZE = 1000;
 const FAR = 3000;
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -26,6 +29,8 @@ export interface GuideCircle {
   after?: string | null;
   hidden?: boolean;
   groupId?: string;
+  /** Live mirror of this guide (overrides the document symmetry when not 'none'). */
+  symmetry?: Sym;
 }
 
 export interface GuideLine {
@@ -37,6 +42,7 @@ export interface GuideLine {
   after?: string | null;
   hidden?: boolean;
   groupId?: string;
+  symmetry?: Sym;
 }
 
 export interface LogoGuides {
@@ -58,6 +64,8 @@ export interface LogoFill {
   /** Stacking: the fill is applied right after the shape with this id; null = before all shapes; undefined = after all shapes. */
   after?: string | null;
   groupId?: string;
+  /** Live mirror of this fill (overrides the document symmetry when not 'none'). */
+  symmetry?: Sym;
 }
 
 export const MAX_GUIDES = 60;
@@ -84,6 +92,7 @@ export function sanitizeGuides(raw: unknown): LogoGuides | undefined {
       else if (typeof o.after === 'string') gc.after = o.after.slice(0, 60);
       if (o.hidden === true) gc.hidden = true;
       if (typeof o.groupId === 'string') gc.groupId = o.groupId.slice(0, 60);
+      if (asSym(o.symmetry)) gc.symmetry = asSym(o.symmetry);
       circles.push(gc);
     }
   }
@@ -97,6 +106,7 @@ export function sanitizeGuides(raw: unknown): LogoGuides | undefined {
       else if (typeof o.after === 'string') gl.after = o.after.slice(0, 60);
       if (o.hidden === true) gl.hidden = true;
       if (typeof o.groupId === 'string') gl.groupId = o.groupId.slice(0, 60);
+      if (asSym(o.symmetry)) gl.symmetry = asSym(o.symmetry);
       lines.push(gl);
     }
   }
@@ -118,6 +128,7 @@ export function sanitizeFills(raw: unknown): LogoFill[] | undefined {
     if (o.after === null) fill.after = null;
     else if (typeof o.after === 'string') fill.after = o.after.slice(0, 60);
     if (typeof o.groupId === 'string') fill.groupId = o.groupId.slice(0, 60);
+    if (asSym(o.symmetry)) fill.symmetry = asSym(o.symmetry);
     out.push(fill);
   }
   return out.length ? out : undefined;
@@ -275,26 +286,34 @@ export function faceKeyAt(guides: LogoGuides, x: number, y: number): string {
 
 // ── symmetry ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-type Sym = 'none' | 'vertical' | 'horizontal' | 'quad';
 
 /** Mirrored copies of the guides for the document symmetry (display + snapping; fills are mirrored separately in the compiler). */
 export function mirroredGuides(g: LogoGuides | undefined, sym: Sym): LogoGuides {
   const out: LogoGuides = { circles: [], lines: [] };
-  if (!g || sym === 'none') return out;
-  const variants: [boolean, boolean][] = sym === 'vertical' ? [[true, false]] : sym === 'horizontal' ? [[false, true]] : [[true, false], [false, true], [true, true]];
-  for (const [mx, my] of variants) {
-    const fx = (x: number) => (mx ? SIZE - x : x);
-    const fy = (y: number) => (my ? SIZE - y : y);
-    const tag = `~${mx ? 'x' : ''}${my ? 'y' : ''}`;
-    for (const c of g.circles) if (!c.hidden) out.circles.push({ id: c.id + tag, cx: round1(fx(c.cx)), cy: round1(fy(c.cy)), r: c.r });
-    for (const l of g.lines) if (!l.hidden) out.lines.push({ id: l.id + tag, x1: round1(fx(l.x1)), y1: round1(fy(l.y1)), x2: round1(fx(l.x2)), y2: round1(fy(l.y2)) });
+  if (!g) return out;
+  const variantsOf = (mode: Sym): [boolean, boolean][] =>
+    mode === 'vertical' ? [[true, false]] : mode === 'horizontal' ? [[false, true]] : mode === 'quad' ? [[true, false], [false, true], [true, true]] : [];
+  const effective = (own?: Sym): Sym => (own && own !== 'none' ? own : sym);
+  for (const c of g.circles) {
+    if (c.hidden) continue;
+    for (const [mx, my] of variantsOf(effective(c.symmetry))) {
+      out.circles.push({ id: `${c.id}~${mx ? 'x' : ''}${my ? 'y' : ''}`, cx: round1(mx ? SIZE - c.cx : c.cx), cy: round1(my ? SIZE - c.cy : c.cy), r: c.r });
+    }
+  }
+  for (const l of g.lines) {
+    if (l.hidden) continue;
+    for (const [mx, my] of variantsOf(effective(l.symmetry))) {
+      const fx = (x: number) => round1(mx ? SIZE - x : x);
+      const fy = (y: number) => round1(my ? SIZE - y : y);
+      out.lines.push({ id: `${l.id}~${mx ? 'x' : ''}${my ? 'y' : ''}`, x1: fx(l.x1), y1: fy(l.y1), x2: fx(l.x2), y2: fy(l.y2) });
+    }
   }
   return out;
 }
 
 /** Guides plus their mirrored copies. */
 export function withMirroredGuides(g: LogoGuides | undefined, sym: Sym): LogoGuides | undefined {
-  if (!g || sym === 'none') return g;
+  if (!g) return g;
   const m = mirroredGuides(g, sym);
   return { circles: [...g.circles, ...m.circles], lines: [...g.lines, ...m.lines] };
 }
