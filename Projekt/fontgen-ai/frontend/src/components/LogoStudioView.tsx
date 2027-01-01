@@ -373,19 +373,36 @@ export function LogoStudioView({
   const [showGuides, setShowGuides] = useState(true);
   const [guideDraft, setGuideDraft] = useState<GuideDraft | null>(null);
   const [penHover, setPenHover] = useState<{ d: string; filled: boolean } | null>(null);
-  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
-  const [selectedFillId, setSelectedFillId] = useState<string | null>(null);
+  const [selGuides, setSelGuides] = useState<string[]>([]);
+  const [selFills, setSelFills] = useState<string[]>([]);
+  const [penMode, setPenMode] = useState<'fill' | 'erase'>('fill');
+  const modsRef = useRef(false);
+  const keepGuidesRef = useRef(false);
   const [spiral, setSpiral] = useState({ r0: 380, ratio: 0.618, count: 7, angle: 0 });
   const guideGesture = useRef<GuideGesture | null>(null);
   const deleteGuideRef = useRef<(id: string) => void>(() => undefined);
   const deleteFillRef = useRef<(id: string) => void>(() => undefined);
-  const nudgeGuideRef = useRef<(id: string, dx: number, dy: number) => void>(() => undefined);
+  // Guides and fills are part of the same multi-selection as layers: adding layers with Shift/Ctrl keeps them,
+  // a plain selection of layers replaces them.
   useEffect(() => {
-    if (selectedIds.length > 0) {
-      setSelectedGuideId(null);
-      setSelectedFillId(null);
+    const onDown = (e: PointerEvent) => {
+      modsRef.current = e.shiftKey || e.ctrlKey || e.metaKey;
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    return () => window.removeEventListener('pointerdown', onDown, true);
+  }, []);
+  useEffect(() => {
+    if (keepGuidesRef.current) {
+      keepGuidesRef.current = false;
+      return;
+    }
+    if (selectedIds.length > 0 && !modsRef.current) {
+      setSelGuides([]);
+      setSelFills([]);
     }
   }, [selectedIds]);
+  const nudgeGuidesRef = useRef<(ids: string[], dx: number, dy: number) => void>(() => undefined);
+  const deleteSelectionRef = useRef<() => void>(() => undefined);
   const [drawDraft, setDrawDraft] = useState<DrawDraft | null>(null);
   const [draftLine, setDraftLine] = useState<[number, number][]>([]);
 
@@ -1096,16 +1113,15 @@ export function LogoStudioView({
         setGuideDraft(null);
         return;
       }
-      if (selectedGuideId && selectedIds.length === 0 && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
+      if (selGuides.length > 0 && selectedIds.length === 0 && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
-        nudgeGuideRef.current(selectedGuideId, e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+        nudgeGuidesRef.current(selGuides, e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
         return;
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length === 0 && (selectedGuideId || selectedFillId)) {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && (selGuides.length > 0 || selFills.length > 0)) {
         e.preventDefault();
-        if (selectedGuideId) deleteGuideRef.current(selectedGuideId);
-        else if (selectedFillId) deleteFillRef.current(selectedFillId);
+        deleteSelectionRef.current();
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0) {
@@ -1156,7 +1172,7 @@ export function LogoStudioView({
         pasteFallbackTimerRef.current = null;
       }
     };
-  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selectedGuideId, selectedFillId]);
+  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selGuides, selFills]);
 
   // Pointer coordinate mapping
   const clientToSvg = useCallback((clientX: number, clientY: number): [number, number] => {
@@ -1292,7 +1308,7 @@ export function LogoStudioView({
     const fills = (doc.fills ?? []).filter((f) => !f.cond.some((c) => c.id === id));
     const next: LogoGuides = { circles: g.circles.filter((c) => c.id !== id), lines: g.lines.filter((l) => l.id !== id) };
     commitDoc({ ...withGuides(next), fills: fills.length > 0 ? fills : undefined });
-    setSelectedGuideId(null);
+    setSelGuides((prev) => prev.filter((x) => x !== id));
   };
 
   deleteGuideRef.current = deleteGuide;
@@ -1318,38 +1334,70 @@ export function LogoStudioView({
   const deleteFill = (id: string) => {
     const fills = (doc.fills ?? []).filter((f) => f.id !== id);
     commitDoc({ ...doc, fills: fills.length > 0 ? fills : undefined });
-    setSelectedFillId(null);
+    setSelFills((prev) => prev.filter((x) => x !== id));
   };
   deleteFillRef.current = deleteFill;
 
   const toggleFillOp = (id: string) =>
     commitDoc({ ...doc, fills: (doc.fills ?? []).map((f) => (f.id === id ? { ...f, op: f.op === 'add' ? ('cut' as const) : ('add' as const) } : f)) });
 
-  const pickGuide = (id: string) => {
+  /** Click = select only this; Shift/Ctrl/Cmd-click = add to / remove from the selection (together with layers). */
+  const pickGuide = (id: string, additive = false) => {
+    if (additive) {
+      setSelGuides((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+      return;
+    }
     setSelectedIds([]);
-    setSelectedFillId(null);
-    setSelectedGuideId(id);
+    setSelFills([]);
+    setSelGuides([id]);
   };
-  const pickFill = (id: string) => {
+  const pickFill = (id: string, additive = false) => {
+    if (additive) {
+      setSelFills((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+      return;
+    }
     setSelectedIds([]);
-    setSelectedGuideId(null);
-    setSelectedFillId(id);
+    setSelGuides([]);
+    setSelFills([id]);
   };
+
+  // the editor and the arrow keys work on exactly one guide
+  const selectedGuideId = selGuides.length === 1 && selFills.length === 0 && selectedIds.length === 0 ? selGuides[0] : null;
+  const selectionCount = selGuides.length + selFills.length + selectedIds.length;
 
   const selectedFillD = useMemo(() => {
-    const f = doc.fills?.find((x) => x.id === selectedFillId);
-    return f ? pathsToD(regionPaths(doc.guides, f.cond, f.seed)) : '';
-  }, [doc.fills, doc.guides, selectedFillId]);
+    const parts = (doc.fills ?? []).filter((f) => selFills.includes(f.id)).map((f) => pathsToD(regionPaths(doc.guides, f.cond, f.seed)));
+    return parts.join(' ');
+  }, [doc.fills, doc.guides, selFills]);
 
-  const nudgeGuide = (id: string, dx: number, dy: number) => {
+  /** Deletes everything selected (layers, guides and fills) in one undo step; fills that use a deleted guide go with it. */
+  const deleteSelection = () => {
+    const gIds = new Set(selGuides), fIds = new Set(selFills), sIds = new Set(selectedIds);
+    if (gIds.size + fIds.size + sIds.size === 0) return;
+    const g = doc.guides;
+    const guides = g ? { circles: g.circles.filter((c) => !gIds.has(c.id)), lines: g.lines.filter((l) => !gIds.has(l.id)) } : undefined;
+    const fills = (doc.fills ?? []).filter((f) => !fIds.has(f.id) && !f.cond.some((c) => gIds.has(c.id)));
+    commitDoc({
+      ...doc,
+      shapes: doc.shapes.filter((x) => !sIds.has(x.id)),
+      guides: guides && guideCount(guides) > 0 ? guides : undefined,
+      fills: fills.length > 0 ? fills : undefined,
+    });
+    setSelectedIds([]);
+    setSelGuides([]);
+    setSelFills([]);
+  };
+  deleteSelectionRef.current = deleteSelection;
+
+  const nudgeGuides = (ids: string[], dx: number, dy: number) => {
     const g = doc.guides;
     if (!g) return;
     commitDoc(withGuides({
-      circles: g.circles.map((c) => (c.id === id ? { ...c, cx: round1(c.cx + dx), cy: round1(c.cy + dy) } : c)),
-      lines: g.lines.map((l) => (l.id === id ? { ...l, x1: round1(l.x1 + dx), y1: round1(l.y1 + dy), x2: round1(l.x2 + dx), y2: round1(l.y2 + dy) } : l)),
+      circles: g.circles.map((c) => (ids.includes(c.id) ? { ...c, cx: round1(c.cx + dx), cy: round1(c.cy + dy) } : c)),
+      lines: g.lines.map((l) => (ids.includes(l.id) ? { ...l, x1: round1(l.x1 + dx), y1: round1(l.y1 + dy), x2: round1(l.x2 + dx), y2: round1(l.y2 + dy) } : l)),
     }));
   };
-  nudgeGuideRef.current = nudgeGuide;
+  nudgeGuidesRef.current = nudgeGuides;
 
   const duplicateGuide = (id: string) => {
     const g = doc.guides;
@@ -1431,7 +1479,8 @@ export function LogoStudioView({
   const clearFills = () => commitDoc({ ...doc, fills: undefined });
   const clearGuides = () => {
     commitDoc({ ...doc, guides: undefined, fills: undefined });
-    setSelectedGuideId(null);
+    setSelGuides([]);
+    setSelFills([]);
   };
 
   const handleDownloadConstruction = () => {
@@ -1449,7 +1498,7 @@ export function LogoStudioView({
   };
 
   /** Picks an existing guide under the pointer: centre and line ends first, then the rim or the line itself. */
-  const hitGuide = (rawX: number, rawY: number, k = 1): { id: string; gesture: GuideGesture } | null => {
+  const hitGuide = (rawX: number, rawY: number, k = 1, group: string[] = []): { id: string; gesture: GuideGesture } | null => {
     const g = doc.guides;
     if (!g) return null;
     const edit = (apply: (x: number, y: number, m: { alt: boolean; shift: boolean }) => LogoGuides): GuideGesture => ({ type: 'edit', doc, snapshot: doc, moved: false, apply });
@@ -1459,7 +1508,12 @@ export function LogoStudioView({
       if (Math.hypot(rawX - c.cx, rawY - c.cy) < 14 * k) {
         return { id: c.id, gesture: edit((x, y, m) => {
           const [nx, ny] = snapIn(others(c.id), c.cx + (x - rawX), c.cy + (y - rawY), m.alt);
-          return { ...g, circles: g.circles.map((k) => (k.id === c.id ? { ...k, cx: nx, cy: ny } : k)) };
+          const moving = group.length > 1 && group.includes(c.id) ? group : [c.id];
+          const dx = nx - c.cx, dy = ny - c.cy;
+          return {
+            circles: g.circles.map((k) => (k.id === c.id ? { ...k, cx: nx, cy: ny } : moving.includes(k.id) ? { ...k, cx: round1(k.cx + dx), cy: round1(k.cy + dy) } : k)),
+            lines: g.lines.map((l) => (moving.includes(l.id) ? { ...l, x1: round1(l.x1 + dx), y1: round1(l.y1 + dy), x2: round1(l.x2 + dx), y2: round1(l.y2 + dy) } : l)),
+          };
         }) };
       }
     }
@@ -1487,7 +1541,11 @@ export function LogoStudioView({
       if (len > 1e-6 && Math.abs((dx * (rawY - l.y1) - dy * (rawX - l.x1)) / len) < 8 * k) {
         return { id: l.id, gesture: edit((x, y) => {
           const mx = round1(x - rawX), my = round1(y - rawY);
-          return { ...g, lines: g.lines.map((k) => (k.id === l.id ? { ...k, x1: l.x1 + mx, y1: l.y1 + my, x2: l.x2 + mx, y2: l.y2 + my } : k)) };
+          const moving = group.length > 1 && group.includes(l.id) ? group : [l.id];
+          return {
+            circles: g.circles.map((c) => (moving.includes(c.id) ? { ...c, cx: round1(c.cx + mx), cy: round1(c.cy + my) } : c)),
+            lines: g.lines.map((k) => (moving.includes(k.id) ? { ...k, x1: round1(k.x1 + mx), y1: round1(k.y1 + my), x2: round1(k.x2 + mx), y2: round1(k.y2 + my) } : k)),
+          };
         }) };
       }
     }
@@ -1496,13 +1554,20 @@ export function LogoStudioView({
 
   const beginGuide = (rawX: number, rawY: number, sx: number, sy: number, e: ReactPointerEvent<SVGSVGElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
-    const hit = hitGuide(rawX, rawY, e.pointerType === 'touch' ? 2 : 1);
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+    const touchK = e.pointerType === 'touch' ? 2 : 1;
+    const probe = hitGuide(rawX, rawY, touchK);
+    const hit = probe ? hitGuide(rawX, rawY, touchK, additive ? [...new Set([...selGuides, probe.id])] : selGuides) : null;
     if (hit) {
-      pickGuide(hit.id);
+      if (additive && selGuides.includes(hit.id)) {
+        pickGuide(hit.id, true);
+        return;
+      }
+      pickGuide(hit.id, additive);
       guideGesture.current = hit.gesture;
       return;
     }
-    setSelectedGuideId(null);
+    if (!additive) setSelGuides([]);
     if (tool === 'guide-circle') {
       guideGesture.current = { type: 'new-circle', cx: sx, cy: sy };
       setGuideDraft({ kind: 'circle', cx: sx, cy: sy, r: 0 });
@@ -1553,11 +1618,11 @@ export function LogoStudioView({
     if (gg.type === 'new-circle' && draft.kind === 'circle' && draft.r >= 8) {
       const id = newGuideId('gc');
       commitDoc({ ...doc, guides: { ...g, circles: [...g.circles, { id, cx: draft.cx, cy: draft.cy, r: draft.r }] } });
-      setSelectedGuideId(id);
+      setSelGuides([id]);
     } else if (gg.type === 'new-line' && draft.kind === 'line' && Math.hypot(draft.x2 - draft.x1, draft.y2 - draft.y1) >= 20) {
       const id = newGuideId('gl');
       commitDoc({ ...doc, guides: { ...g, lines: [...g.lines, { id, x1: draft.x1, y1: draft.y1, x2: draft.x2, y2: draft.y2 }] } });
-      setSelectedGuideId(id);
+      setSelGuides([id]);
     }
   };
 
@@ -1572,8 +1637,12 @@ export function LogoStudioView({
     const fills = g.doc.fills ?? [];
     const idx = fills.findIndex((f) => conditionKey(f.cond) === key);
     let next = fills;
+    const wanted: 'add' | 'cut' = opMode === 'cut' ? 'cut' : 'add';
     if (g.mode === 'paint' && idx < 0) {
-      next = [...fills, { id: newGuideId('fill'), op: opMode === 'cut' ? 'cut' : 'add', cond, seed: [round1(x), round1(y)] as [number, number] }];
+      next = [...fills, { id: newGuideId('fill'), op: wanted, cond, seed: [round1(x), round1(y)] as [number, number] }];
+    } else if (g.mode === 'paint' && fills[idx].op !== wanted) {
+      // the region was filled with the other operation (for example cut): painting it again switches it
+      next = fills.map((f, i) => (i === idx ? { ...f, op: wanted } : f));
     } else if (g.mode === 'erase' && idx >= 0) {
       next = fills.filter((_, i) => i !== idx);
     }
@@ -1588,8 +1657,8 @@ export function LogoStudioView({
     if (!guides || guideCount(guides) === 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const key = conditionKey(conditionsAt(guides, x, y));
-    const filled = (doc.fills ?? []).some((f) => conditionKey(f.cond) === key);
-    guideGesture.current = { type: 'pen', mode: filled ? 'erase' : 'paint', painted: new Set(), snapshot: doc, doc };
+    guideGesture.current = { type: 'pen', mode: e.altKey || penMode === 'erase' ? 'erase' : 'paint', painted: new Set(), snapshot: doc, doc };
+    void key;
     penApply(x, y);
   };
 
@@ -1613,6 +1682,18 @@ export function LogoStudioView({
     const [sx, sy] = snapPoint(rawX, rawY, e.altKey);
 
     if (tool === 'pen') {
+      if (e.ctrlKey || e.metaKey) {
+        // Ctrl/Cmd + drag moves guides without leaving the pen
+        const k = e.pointerType === 'touch' ? 2 : 1;
+        const probe = hitGuide(rawX, rawY, k);
+        const hit = probe ? hitGuide(rawX, rawY, k, selGuides.includes(probe.id) ? selGuides : [probe.id]) : null;
+        if (hit) {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          if (!selGuides.includes(hit.id)) pickGuide(hit.id);
+          guideGesture.current = hit.gesture;
+          return;
+        }
+      }
       beginPen(rawX, rawY, e);
       return;
     }
@@ -1648,12 +1729,22 @@ export function LogoStudioView({
 
     // tool === 'select' clicked empty canvas background: a visible guide under the pointer is picked (and can be dragged)
     if (guideCount(doc.guides) > 0 && showGuides) {
-      const hit = hitGuide(rawX, rawY, e.pointerType === 'touch' ? 2 : 1);
+      const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+      const probe = hitGuide(rawX, rawY, e.pointerType === 'touch' ? 2 : 1);
+      const hit = probe ? hitGuide(rawX, rawY, e.pointerType === 'touch' ? 2 : 1, additive ? [...new Set([...selGuides, probe.id])] : selGuides) : null;
       if (hit) {
+        if (additive && selGuides.includes(hit.id)) {
+          pickGuide(hit.id, true);
+          return;
+        }
         e.currentTarget.setPointerCapture(e.pointerId);
-        pickGuide(hit.id);
+        pickGuide(hit.id, additive);
         guideGesture.current = hit.gesture;
         return;
+      }
+      if (!additive) {
+        setSelGuides([]);
+        setSelFills([]);
       }
     }
 
@@ -1776,13 +1867,13 @@ export function LogoStudioView({
       setHoverSnap(null);
     }
 
+    if (guideGesture.current && guideGesture.current.type !== 'pen') {
+      moveGuide(rawX, rawY, snapped, e);
+      return;
+    }
     if (tool === 'pen') {
       if (guideGesture.current?.type === 'pen') penApply(rawX, rawY);
       else updatePenHover(rawX, rawY);
-      return;
-    }
-    if (guideGesture.current && guideGesture.current.type !== 'pen') {
-      moveGuide(rawX, rawY, snapped, e);
       return;
     }
 
@@ -1975,9 +2066,20 @@ export function LogoStudioView({
             }
           }
         }
+        keepGuidesRef.current = true;
         setSelectedIds(Array.from(hitSet));
+        const inside = (x: number, y: number) => x >= mMinX && x <= mMaxX && y >= mMinY && y <= mMaxY;
+        const hitGuides = new Set<string>(drag.shift ? selGuides : []);
+        if (showGuides) {
+          for (const c of doc.guides?.circles ?? []) if (inside(c.cx, c.cy)) hitGuides.add(c.id);
+          for (const l of doc.guides?.lines ?? []) if (inside(l.x1, l.y1) && inside(l.x2, l.y2)) hitGuides.add(l.id);
+        }
+        setSelGuides(Array.from(hitGuides));
+        if (!drag.shift) setSelFills([]);
       } else if (!drag.shift) {
         setSelectedIds([]);
+        setSelGuides([]);
+        setSelFills([]);
       }
       return;
     }
@@ -2630,10 +2732,10 @@ export function LogoStudioView({
             )}
 
             {/* Layer 3b: Construction guides, pen hover and drafts */}
-            {doc.guides && (showGuides || tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen' || selectedGuideId !== null) && (
+            {doc.guides && (showGuides || tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen' || selGuides.length > 0) && (
               <g className="pointer-events-none" aria-hidden="true">
                 {doc.guides.circles.map((c) => {
-                  const on = selectedGuideId === c.id;
+                  const on = selGuides.includes(c.id);
                   return (
                     <g key={c.id}>
                       <circle cx={c.cx} cy={c.cy} r={c.r} fill="none" stroke={on ? '#ea580c' : '#2563eb'} strokeOpacity={0.85} strokeWidth={on ? 3 : 1.75} />
@@ -2647,7 +2749,7 @@ export function LogoStudioView({
                   );
                 })}
                 {doc.guides.lines.map((l) => {
-                  const on = selectedGuideId === l.id;
+                  const on = selGuides.includes(l.id);
                   const dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy) || 1;
                   const ux = dx / len, uy = dy / len;
                   return (
@@ -2663,11 +2765,11 @@ export function LogoStudioView({
             {selectedFillD && (
               <path d={selectedFillD} fill="none" stroke="#ea580c" strokeWidth={3} strokeDasharray="10 6" fillRule="evenodd" className="pointer-events-none" />
             )}
-            {tool === 'pen' && penHover && penHover.d && (
+            {tool === 'pen' && penHover && penHover.d && (penMode === 'fill' || penHover.filled) && (
               <path
                 d={penHover.d}
-                fill={penHover.filled ? 'rgba(220,38,38,0.28)' : 'rgba(37,99,235,0.3)'}
-                stroke={penHover.filled ? '#dc2626' : '#2563eb'}
+                fill={penMode === 'erase' ? 'rgba(220,38,38,0.28)' : 'rgba(37,99,235,0.3)'}
+                stroke={penMode === 'erase' ? '#dc2626' : '#2563eb'}
                 strokeWidth={2}
                 fillRule="evenodd"
                 className="pointer-events-none"
@@ -2978,6 +3080,23 @@ export function LogoStudioView({
               </g>
             )}
           </svg>
+          {tool === 'pen' && (
+            <div className="absolute left-2 top-2 inline-flex p-1 rounded-md bg-surface/95 border border-neutral-200 shadow-elevation-2 gap-1" role="group" aria-label="Pen mode">
+              {(['fill', 'erase'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setPenMode(m)}
+                  aria-pressed={penMode === m}
+                  className={`t-press px-3 min-h-[48px] min-w-[48px] rounded-sm text-xs font-medium transition-colors ${
+                    penMode === m ? (m === 'erase' ? 'bg-red-600 text-white' : 'bg-neutral-900 text-neutral-50') : 'text-neutral-700 hover:bg-neutral-100'
+                  }`}
+                >
+                  {m === 'fill' ? (opMode === 'cut' ? 'Cut' : 'Fill') : 'Erase'}
+                </button>
+              ))}
+            </div>
+          )}
           {(tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (
             <div className="pointer-events-none absolute inset-x-2 bottom-2 rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
               {tool === 'guide-circle' && 'Guide circle: drag from the centre. Snaps to centres, intersections and tangents (Alt = free). Drag a centre or rim to edit; Delete removes the selected guide.'}
@@ -2985,7 +3104,7 @@ export function LogoStudioView({
               {tool === 'pen' &&
                 (guideCount(doc.guides) === 0
                   ? 'Fill pen: draw guide circles or lines first (G / H), then fill the regions between them.'
-                  : `Fill pen: click a region to ${opMode === 'cut' ? 'cut it out' : 'fill it'}, drag to paint more, click a filled region to erase it.`)}
+                  : `Fill pen (${penMode === 'erase' ? 'Erase' : opMode === 'cut' ? 'Cut' : 'Fill'}): click a region to ${penMode === 'erase' ? 'erase its fill' : opMode === 'cut' ? 'cut it out' : 'fill it'}, drag to paint more. Alt+click erases, Ctrl/Cmd+drag moves guides.`)}
             </div>
           )}
 
@@ -3626,9 +3745,9 @@ export function LogoStudioView({
                       {guideCount(doc.guides) > 0 && (
                         <div className="max-h-64 overflow-y-auto space-y-2 pr-1" aria-label="Guides">
                           {doc.guides?.circles.map((c, i) => (
-                            <div key={c.id} className={`rounded-md border p-2 min-w-0 ${selectedGuideId === c.id ? 'border-orange-500' : 'border-neutral-200'}`}>
+                            <div key={c.id} className={`rounded-md border p-2 min-w-0 ${selGuides.includes(c.id) ? 'border-orange-500' : 'border-neutral-200'}`}>
                               <div className="flex items-center justify-between gap-2">
-                                <button type="button" onClick={() => pickGuide(c.id)} className="text-xs font-medium text-neutral-700 min-h-[48px] min-w-[48px] text-left">
+                                <button type="button" onClick={(e) => pickGuide(c.id, e.shiftKey || e.ctrlKey || e.metaKey)} className="text-xs font-medium text-neutral-700 min-h-[48px] min-w-[48px] text-left">
                                   Circle {i + 1}
                                 </button>
                                 <button
@@ -3659,9 +3778,9 @@ export function LogoStudioView({
                             </div>
                           ))}
                           {doc.guides?.lines.map((l, i) => (
-                            <div key={l.id} className={`rounded-md border p-2 min-w-0 ${selectedGuideId === l.id ? 'border-orange-500' : 'border-neutral-200'}`}>
+                            <div key={l.id} className={`rounded-md border p-2 min-w-0 ${selGuides.includes(l.id) ? 'border-orange-500' : 'border-neutral-200'}`}>
                               <div className="flex items-center justify-between gap-2">
-                                <button type="button" onClick={() => pickGuide(l.id)} className="text-xs font-medium text-neutral-700 min-h-[48px] min-w-[48px] text-left">
+                                <button type="button" onClick={(e) => pickGuide(l.id, e.shiftKey || e.ctrlKey || e.metaKey)} className="text-xs font-medium text-neutral-700 min-h-[48px] min-w-[48px] text-left">
                                   Line {i + 1}
                                 </button>
                                 <button
@@ -3944,10 +4063,26 @@ export function LogoStudioView({
                         {showGuides ? <EyeIcon className="w-4 h-4" /> : <EyeOffIcon className="w-4 h-4" />}
                       </button>
                     </div>
+                    {selGuides.length + selFills.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-md bg-neutral-100/90 border border-neutral-200">
+                        <span className="text-xs font-medium text-neutral-700">
+                          {selectionCount} selected
+                          {selectedIds.length > 0 ? ` (${selectedIds.length} layer${selectedIds.length === 1 ? '' : 's'})` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={deleteSelection}
+                          className="t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md border border-neutral-300 bg-surface text-xs font-medium text-neutral-800 hover:bg-neutral-50"
+                        >
+                          <TrashIcon className="w-4 h-4" />
+                          Delete selected
+                        </button>
+                      </div>
+                    )}
                     <ul className="space-y-1" aria-label="Fills and guides">
                       {(doc.fills ?? []).map((f, i) => (
-                        <li key={f.id} className={`flex items-center gap-1 rounded-md border pl-1 ${selectedFillId === f.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
-                          <button type="button" onClick={() => pickFill(f.id)} aria-pressed={selectedFillId === f.id} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
+                        <li key={f.id} className={`flex items-center gap-1 rounded-md border pl-1 ${selFills.includes(f.id) ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
+                          <button type="button" onClick={(e) => pickFill(f.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selFills.includes(f.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
                             <FillPenIcon className="w-4 h-4 shrink-0 text-neutral-500" />
                             <span className="truncate">Fill {i + 1}</span>
                           </button>
@@ -3961,7 +4096,7 @@ export function LogoStudioView({
                       ))}
                       {(doc.guides?.circles ?? []).map((c, i) => (
                         <li key={c.id} className={`flex flex-wrap items-center gap-1 rounded-md border pl-1 ${selectedGuideId === c.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
-                          <button type="button" onClick={() => pickGuide(c.id)} aria-pressed={selectedGuideId === c.id} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
+                          <button type="button" onClick={(e) => pickGuide(c.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selGuides.includes(c.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
                             <GuideCircleIcon className="w-4 h-4 shrink-0 text-neutral-500" />
                             <span className="truncate">Guide circle {i + 1} · r {Math.round(c.r)}</span>
                           </button>
@@ -3973,7 +4108,7 @@ export function LogoStudioView({
                       ))}
                       {(doc.guides?.lines ?? []).map((l, i) => (
                         <li key={l.id} className={`flex flex-wrap items-center gap-1 rounded-md border pl-1 ${selectedGuideId === l.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
-                          <button type="button" onClick={() => pickGuide(l.id)} aria-pressed={selectedGuideId === l.id} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
+                          <button type="button" onClick={(e) => pickGuide(l.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selGuides.includes(l.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
                             <GuideLineIcon className="w-4 h-4 shrink-0 text-neutral-500" />
                             <span className="truncate">Guide line {i + 1}</span>
                           </button>
@@ -3984,7 +4119,7 @@ export function LogoStudioView({
                         </li>
                       ))}
                     </ul>
-                    <p className="text-[11px] text-neutral-500">Click a row to select it on the canvas; Delete removes it. Fills apply after the layers below.</p>
+                    <p className="text-[11px] text-neutral-500">Click a row to select it on the canvas; Shift/Ctrl-click adds to the selection (also with layers). Delete removes everything selected. Fills apply after the layers below.</p>
                   </div>
                 )}
 
