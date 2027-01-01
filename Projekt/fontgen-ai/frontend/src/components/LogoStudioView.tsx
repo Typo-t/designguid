@@ -339,9 +339,17 @@ export function LogoStudioView({
   const [guideDraft, setGuideDraft] = useState<GuideDraft | null>(null);
   const [penHover, setPenHover] = useState<{ d: string; filled: boolean } | null>(null);
   const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
+  const [selectedFillId, setSelectedFillId] = useState<string | null>(null);
   const [spiral, setSpiral] = useState({ r0: 380, ratio: 0.618, count: 7, angle: 0 });
   const guideGesture = useRef<GuideGesture | null>(null);
   const deleteGuideRef = useRef<(id: string) => void>(() => undefined);
+  const deleteFillRef = useRef<(id: string) => void>(() => undefined);
+  useEffect(() => {
+    if (selectedIds.length > 0) {
+      setSelectedGuideId(null);
+      setSelectedFillId(null);
+    }
+  }, [selectedIds]);
   const [drawDraft, setDrawDraft] = useState<DrawDraft | null>(null);
   const [draftLine, setDraftLine] = useState<[number, number][]>([]);
 
@@ -1052,9 +1060,10 @@ export function LogoStudioView({
         setGuideDraft(null);
         return;
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedGuideId && (tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen')) {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length === 0 && (selectedGuideId || selectedFillId)) {
         e.preventDefault();
-        deleteGuideRef.current(selectedGuideId);
+        if (selectedGuideId) deleteGuideRef.current(selectedGuideId);
+        else if (selectedFillId) deleteFillRef.current(selectedFillId);
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0) {
@@ -1105,7 +1114,7 @@ export function LogoStudioView({
         pasteFallbackTimerRef.current = null;
       }
     };
-  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selectedGuideId]);
+  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selectedGuideId, selectedFillId]);
 
   // Pointer coordinate mapping
   const clientToSvg = useCallback((clientX: number, clientY: number): [number, number] => {
@@ -1263,6 +1272,32 @@ export function LogoStudioView({
     commitDoc({ ...doc, guides: { ...g, circles: [...g.circles, ...circles] } });
     setShowGuides(true);
   };
+
+  const deleteFill = (id: string) => {
+    const fills = (doc.fills ?? []).filter((f) => f.id !== id);
+    commitDoc({ ...doc, fills: fills.length > 0 ? fills : undefined });
+    setSelectedFillId(null);
+  };
+  deleteFillRef.current = deleteFill;
+
+  const toggleFillOp = (id: string) =>
+    commitDoc({ ...doc, fills: (doc.fills ?? []).map((f) => (f.id === id ? { ...f, op: f.op === 'add' ? ('cut' as const) : ('add' as const) } : f)) });
+
+  const pickGuide = (id: string) => {
+    setSelectedIds([]);
+    setSelectedFillId(null);
+    setSelectedGuideId(id);
+  };
+  const pickFill = (id: string) => {
+    setSelectedIds([]);
+    setSelectedGuideId(null);
+    setSelectedFillId(id);
+  };
+
+  const selectedFillD = useMemo(() => {
+    const f = doc.fills?.find((x) => x.id === selectedFillId);
+    return f ? pathsToD(regionPaths(doc.guides, f.cond, f.seed)) : '';
+  }, [doc.fills, doc.guides, selectedFillId]);
 
   const clearFills = () => commitDoc({ ...doc, fills: undefined });
   const clearGuides = () => {
@@ -1482,6 +1517,17 @@ export function LogoStudioView({
       return;
     }
 
+    // tool === 'select' clicked empty canvas background: a visible guide under the pointer is picked (and can be dragged)
+    if (guideCount(doc.guides) > 0 && showGuides) {
+      const hit = hitGuide(rawX, rawY);
+      if (hit) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        pickGuide(hit.id);
+        guideGesture.current = hit.gesture;
+        return;
+      }
+    }
+
     // tool === 'select' clicked empty canvas background
     if (traceImage && !traceImage.locked) {
       if (!e.shiftKey) setSelectedIds([]);
@@ -1606,7 +1652,7 @@ export function LogoStudioView({
       else updatePenHover(rawX, rawY);
       return;
     }
-    if ((tool === 'guide-circle' || tool === 'guide-line') && guideGesture.current) {
+    if (guideGesture.current && guideGesture.current.type !== 'pen') {
       moveGuide(rawX, rawY, snapped, e);
       return;
     }
@@ -2455,7 +2501,7 @@ export function LogoStudioView({
             )}
 
             {/* Layer 3b: Construction guides, pen hover and drafts */}
-            {doc.guides && (showGuides || tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (
+            {doc.guides && (showGuides || tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen' || selectedGuideId !== null) && (
               <g className="pointer-events-none" aria-hidden="true">
                 {doc.guides.circles.map((c) => {
                   const on = selectedGuideId === c.id;
@@ -2480,6 +2526,9 @@ export function LogoStudioView({
                   );
                 })}
               </g>
+            )}
+            {selectedFillD && (
+              <path d={selectedFillD} fill="none" stroke="#ea580c" strokeWidth={3} strokeDasharray="10 6" fillRule="evenodd" className="pointer-events-none" />
             )}
             {tool === 'pen' && penHover && penHover.d && (
               <path
@@ -3427,7 +3476,7 @@ export function LogoStudioView({
                           {doc.guides?.circles.map((c, i) => (
                             <div key={c.id} className={`rounded-md border p-2 min-w-0 ${selectedGuideId === c.id ? 'border-orange-500' : 'border-neutral-200'}`}>
                               <div className="flex items-center justify-between gap-2">
-                                <button type="button" onClick={() => setSelectedGuideId(c.id)} className="text-xs font-medium text-neutral-700 min-h-[48px] min-w-[48px] text-left">
+                                <button type="button" onClick={() => pickGuide(c.id)} className="text-xs font-medium text-neutral-700 min-h-[48px] min-w-[48px] text-left">
                                   Circle {i + 1}
                                 </button>
                                 <button
@@ -3460,7 +3509,7 @@ export function LogoStudioView({
                           {doc.guides?.lines.map((l, i) => (
                             <div key={l.id} className={`rounded-md border p-2 min-w-0 ${selectedGuideId === l.id ? 'border-orange-500' : 'border-neutral-200'}`}>
                               <div className="flex items-center justify-between gap-2">
-                                <button type="button" onClick={() => setSelectedGuideId(l.id)} className="text-xs font-medium text-neutral-700 min-h-[48px] min-w-[48px] text-left">
+                                <button type="button" onClick={() => pickGuide(l.id)} className="text-xs font-medium text-neutral-700 min-h-[48px] min-w-[48px] text-left">
                                   Line {i + 1}
                                 </button>
                                 <button
@@ -3722,9 +3771,72 @@ export function LogoStudioView({
                   </div>
                 )}
 
+                {(guideCount(doc.guides) > 0 || (doc.fills?.length ?? 0) > 0) && (
+                  <div className="rounded-md border border-neutral-200 bg-surface p-2 space-y-1.5 min-w-0" role="group" aria-label="Construction layers">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex flex-wrap items-center gap-1.5 text-xs font-semibold text-neutral-800 min-w-0">
+                        <GuideCircleIcon className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                        <span>Construction</span>
+                        <span className="px-1.5 py-0.5 rounded-pill bg-neutral-200/80 text-neutral-700 text-[11px] font-medium">
+                          {guideCount(doc.guides)} guides · {doc.fills?.length ?? 0} fills
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowGuides((v) => !v)}
+                        aria-pressed={showGuides}
+                        aria-label={showGuides ? 'Hide guides' : 'Show guides'}
+                        title={showGuides ? 'Hide guides' : 'Show guides'}
+                        className="t-press shrink-0 inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100"
+                      >
+                        {showGuides ? <EyeIcon className="w-4 h-4" /> : <EyeOffIcon className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <ul className="space-y-1" aria-label="Fills and guides">
+                      {(doc.fills ?? []).map((f, i) => (
+                        <li key={f.id} className={`flex items-center gap-1 rounded-md border pl-1 ${selectedFillId === f.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
+                          <button type="button" onClick={() => pickFill(f.id)} aria-pressed={selectedFillId === f.id} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
+                            <FillPenIcon className="w-4 h-4 shrink-0 text-neutral-500" />
+                            <span className="truncate">Fill {i + 1}</span>
+                          </button>
+                          <button type="button" onClick={() => toggleFillOp(f.id)} title="Switch between Add and Cut" className="t-press px-2 min-h-[48px] min-w-[48px] rounded-md text-[11px] font-medium text-neutral-700 hover:bg-neutral-100">
+                            {f.op === 'add' ? 'Add' : 'Cut'}
+                          </button>
+                          <button type="button" onClick={() => deleteFill(f.id)} aria-label={`Delete fill ${i + 1}`} className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100">
+                            <TrashIcon className="w-4 h-4" />
+                          </button>
+                        </li>
+                      ))}
+                      {(doc.guides?.circles ?? []).map((c, i) => (
+                        <li key={c.id} className={`flex items-center gap-1 rounded-md border pl-1 ${selectedGuideId === c.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
+                          <button type="button" onClick={() => pickGuide(c.id)} aria-pressed={selectedGuideId === c.id} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
+                            <GuideCircleIcon className="w-4 h-4 shrink-0 text-neutral-500" />
+                            <span className="truncate">Guide circle {i + 1} · r {Math.round(c.r)}</span>
+                          </button>
+                          <button type="button" onClick={() => deleteGuide(c.id)} aria-label={`Delete guide circle ${i + 1}`} className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100">
+                            <TrashIcon className="w-4 h-4" />
+                          </button>
+                        </li>
+                      ))}
+                      {(doc.guides?.lines ?? []).map((l, i) => (
+                        <li key={l.id} className={`flex items-center gap-1 rounded-md border pl-1 ${selectedGuideId === l.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
+                          <button type="button" onClick={() => pickGuide(l.id)} aria-pressed={selectedGuideId === l.id} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
+                            <GuideLineIcon className="w-4 h-4 shrink-0 text-neutral-500" />
+                            <span className="truncate">Guide line {i + 1}</span>
+                          </button>
+                          <button type="button" onClick={() => deleteGuide(l.id)} aria-label={`Delete guide line ${i + 1}`} className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100">
+                            <TrashIcon className="w-4 h-4" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-[11px] text-neutral-500">Click a row to select it on the canvas; Delete removes it. Fills apply after the layers below.</p>
+                  </div>
+                )}
+
                 {layerEntries.length === 0 ? (
                   <p className="text-xs text-neutral-500 py-4 text-center">
-                    No shapes yet. Pick a tool below the canvas to draw on the grid.
+                    No shapes yet. Pick a tool below the canvas to draw on the grid{guideCount(doc.guides) > 0 ? '. Guides and fills are listed above.' : '.'}
                   </p>
                 ) : (
                   <ul className="space-y-1.5" aria-label="Logo layers from top to bottom">
