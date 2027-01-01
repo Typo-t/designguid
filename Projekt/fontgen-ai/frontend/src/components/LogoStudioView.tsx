@@ -2218,9 +2218,10 @@ export function LogoStudioView({
   const penFaceIsSet = (x: number, y: number, d: LogoDoc = doc): boolean => {
     if (!d.guides) return false;
     const wanted: 'add' | 'cut' = penMode === 'cut' ? 'cut' : 'add';
-    const mine = fillsAt(d.guides, d.fills, x, y).filter((f) => f.op === wanted);
-    if (mine.length === 0) return false;
-    return wanted === 'cut' ? true : pointInPathD(d === doc ? compiled.pathD : compileLogo(d).pathD, x, y);
+    // Cut: set when this face has a Cut fill. Fill: set when the face is visibly filled (whatever makes it so), a click then erases it
+    if (wanted === 'cut') return fillsAt(d.guides, d.fills, x, y).some((f) => f.op === 'cut');
+    // visibly filled AND that comes from fills (a plain shape under the guides is not something the pen can un-fill)
+    return pointInPathD(d === doc ? compiled.pathD : compileLogo(d).pathD, x, y) && pointInPathD(compileLogo({ ...d, shapes: [] }).pathD, x, y);
   };
 
   /** Fill pen: a click fills the region under the pointer, dragging paints on, clicking a filled region erases it. */
@@ -2237,11 +2238,16 @@ export function LogoStudioView({
     // only fills of exactly this piece count (a condition can describe several separate pieces)
     const here = new Set(fillsAt(g.doc.guides, fills, x, y).map((f) => f.id));
     let next = fills;
+    const topAfter = g.doc.shapes.length > 0 ? g.doc.shapes[g.doc.shapes.length - 1].id : null;
     if (g.mode === 'erase') {
-      if (here.size > 0) next = fills.filter((f) => !here.has(f.id));
+      const rest = here.size > 0 ? fills.filter((f) => !here.has(f.id)) : fills;
+      // still visibly filled (by an older, bigger fill or a layer)? then cut this face out
+      const restDoc = { ...g.doc, fills: rest.length > 0 ? rest : undefined };
+      const still = pointInPathD(compileLogo(restDoc).pathD, x, y) && pointInPathD(compileLogo({ ...restDoc, shapes: [] }).pathD, x, y);
+      next = still ? [...rest, { id: newGuideId('fill'), op: 'cut' as const, cond, seed: [round1(x), round1(y)] as [number, number], after: topAfter }] : rest;
     } else if (!penFaceIsSet(x, y, g.snapshot)) {
       // latest action wins: drop older fills of this piece (also ones hidden under a later cut) and add a fresh one
-      next = [...fills.filter((f) => !here.has(f.id)), { id: newGuideId('fill'), op: wanted, cond, seed: [round1(x), round1(y)] as [number, number], after: g.doc.shapes.length > 0 ? g.doc.shapes[g.doc.shapes.length - 1].id : null }];
+      next = [...fills.filter((f) => !here.has(f.id)), { id: newGuideId('fill'), op: wanted, cond, seed: [round1(x), round1(y)] as [number, number], after: topAfter }];
     }
     if (next !== fills) {
       g.doc = { ...g.doc, fills: next.length > 0 ? next : undefined };

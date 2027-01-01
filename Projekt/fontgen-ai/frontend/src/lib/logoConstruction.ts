@@ -274,8 +274,19 @@ export function pointInPathD(d: string, x: number, y: number): boolean {
  */
 export function fillsAt(guides: LogoGuides | undefined, fills: LogoFill[] | undefined, x: number, y: number): LogoFill[] {
   if (!guides || !fills || fills.length === 0) return [];
-  const key = conditionKey(conditionsAt(guides, x, y));
-  return fills.filter((f) => conditionKey(f.cond) === key && pointInPathD(pathsToD(regionPaths(guides, f.cond, f.seed)), x, y));
+  const condNow = conditionsAt(guides, x, y);
+  const keyNow = conditionKey(condNow);
+  const areaOfPaths = (paths: CPath[]) => Math.abs(paths.reduce((sum, p) => sum + ClipperLib.Clipper.Area(p), 0));
+  let faceArea: number | null = null;
+  return fills.filter((f) => {
+    if (!pointInPathD(pathsToD(regionPaths(guides, f.cond, f.seed)), x, y)) return false;
+    if (conditionKey(f.cond) === keyNow) return true;
+    // a fill made before more guides existed: it is this face when the newer guides do not split its region
+    const ids = new Set(f.cond.map((c) => c.id));
+    if (conditionKey(condNow.filter((c) => ids.has(c.id))) !== conditionKey(f.cond)) return false;
+    if (faceArea === null) faceArea = areaOfPaths(regionPaths(guides, condNow, [x, y]));
+    return Math.abs(areaOfPaths(regionPaths(guides, f.cond, f.seed)) - faceArea) <= 2 * CLIP_SCALE * CLIP_SCALE;
+  });
 }
 
 /** Identity of the piece under the pointer (used to paint every piece once per stroke). */
