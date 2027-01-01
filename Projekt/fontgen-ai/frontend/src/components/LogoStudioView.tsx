@@ -30,6 +30,7 @@ import {
 import {
   MAX_GUIDES,
   GuideCircle,
+  GuideLine,
   LogoFill,
   LogoGuides,
   conditionKey,
@@ -911,17 +912,68 @@ export function LogoStudioView({
     });
   }, []);
 
+  // guides share the clipboard with layers: Ctrl+C / X / V / D work on the whole selection
+  const guideClipRef = useRef<{ circles: GuideCircle[]; lines: GuideLine[] } | null>(null);
+  const selectedGuideParts = useCallback(() => {
+    const g = doc.guides;
+    return {
+      circles: (g?.circles ?? []).filter((c) => selGuides.includes(c.id)),
+      lines: (g?.lines ?? []).filter((l) => selGuides.includes(l.id)),
+    };
+  }, [doc.guides, selGuides]);
+  const cloneGuides = useCallback((src: { circles: GuideCircle[]; lines: GuideLine[] }, offset: number) => {
+    const room = Math.max(0, MAX_GUIDES - guideCount(doc.guides));
+    const circles = src.circles.slice(0, room).map((c) => ({ ...c, id: newGuideId('gc'), cx: round1(c.cx + offset), cy: round1(c.cy + offset) }));
+    const lines = src.lines.slice(0, Math.max(0, room - circles.length)).map((l) => ({ ...l, id: newGuideId('gl'), x1: round1(l.x1 + offset), y1: round1(l.y1 + offset), x2: round1(l.x2 + offset), y2: round1(l.y2 + offset) }));
+    return { circles, lines };
+  }, [doc.guides]);
+  const addGuideCopies = (d: LogoDoc, copies: { circles: GuideCircle[]; lines: GuideLine[] }): LogoDoc => {
+    if (copies.circles.length + copies.lines.length === 0) return d;
+    const g = d.guides ?? emptyGuides();
+    return { ...d, guides: { circles: [...g.circles, ...copies.circles], lines: [...g.lines, ...copies.lines] } };
+  };
+  const selectGuideCopies = (copies: { circles: GuideCircle[]; lines: GuideLine[] }) => {
+    const ids = [...copies.circles.map((c) => c.id), ...copies.lines.map((l) => l.id)];
+    if (ids.length > 0) {
+      keepGuidesRef.current = true;
+      setSelGuides(ids);
+      setSelFills([]);
+      setShowGuides(true);
+    }
+  };
+
   const duplicateSelected = useCallback(() => {
+    if (selGuides.length > 0) {
+      const step = VIEWBOX_SIZE / Math.max(2, doc.gridSteps);
+      const offset = round1(Math.min(step, 48));
+      const gCopies = cloneGuides(selectedGuideParts(), offset);
+      const sCopies = selectedShapes.length > 0 ? cloneShapesWithOffset(selectedShapes, offset) : [];
+      commitDoc(addGuideCopies({ ...doc, shapes: [...doc.shapes, ...sCopies] }, gCopies));
+      if (sCopies.length > 0) {
+        keepGuidesRef.current = true;
+        setSelectedIds(sCopies.map((c) => c.id));
+      }
+      selectGuideCopies(gCopies);
+      return;
+    }
     if (selectedShapes.length === 0) return;
     const step = VIEWBOX_SIZE / Math.max(2, doc.gridSteps);
     const offset = round1(Math.min(step, 48));
     const copies = cloneShapesWithOffset(selectedShapes, offset);
     commitDoc({ ...doc, shapes: [...doc.shapes, ...copies] });
     setSelectedIds(copies.map((c) => c.id));
-  }, [cloneShapesWithOffset, commitDoc, doc, selectedShapes]);
+  }, [cloneGuides, cloneShapesWithOffset, commitDoc, doc, selGuides, selectedGuideParts, selectedShapes]);
 
   const copySelected = useCallback(() => {
-    if (selectedShapes.length === 0) return;
+    if (selectedShapes.length === 0 && selGuides.length === 0) return;
+    const gParts = selectedGuideParts();
+    guideClipRef.current = gParts.circles.length + gParts.lines.length > 0 ? gParts : null;
+    if (selectedShapes.length === 0) {
+      copiedShapesRef.current = [];
+      pasteCountRef.current = 0;
+      flashClipboardNotice(`Copied ${gParts.circles.length + gParts.lines.length} guide(s) · Ctrl+V to paste`);
+      return;
+    }
     copiedShapesRef.current = selectedShapes.map((s) => ({
       ...s,
       ...(s.points ? { points: s.points.map(([px, py]): [number, number] => [px, py]) } : {}),
@@ -930,10 +982,28 @@ export function LogoStudioView({
     flashClipboardNotice(
       `Copied ${selectedShapes.length} ${selectedShapes.length === 1 ? 'layer' : 'layers'} · Ctrl+V to paste`
     );
-  }, [flashClipboardNotice, selectedShapes]);
+  }, [flashClipboardNotice, selGuides.length, selectedGuideParts, selectedShapes]);
 
   const cutSelected = useCallback(() => {
-    if (selectedShapes.length === 0) return;
+    if (selectedShapes.length === 0 && selGuides.length === 0) return;
+    if (selGuides.length > 0) {
+      // guides (and layers) in one undo step; fills that depend on a removed guide go with it
+      const gParts = selectedGuideParts();
+      guideClipRef.current = gParts;
+      copiedShapesRef.current = selectedShapes.map((s) => ({ ...s, ...(s.points ? { points: s.points.map(([px, py]): [number, number] => [px, py]) } : {}) }));
+      pasteCountRef.current = -1;
+      const gIds = new Set(selGuides);
+      const g = doc.guides;
+      const guides = g ? { circles: g.circles.filter((c) => !gIds.has(c.id)), lines: g.lines.filter((l) => !gIds.has(l.id)) } : undefined;
+      const fills = (doc.fills ?? []).filter((f) => !f.cond.some((c) => gIds.has(c.id)));
+      commitDoc({ ...doc, shapes: doc.shapes.filter((x) => !selectedIds.includes(x.id)), guides: guides && guideCount(guides) > 0 ? guides : undefined, fills: fills.length > 0 ? fills : undefined });
+      setSelectedIds([]);
+      setSelGuides([]);
+      setSelFills([]);
+      flashClipboardNotice('Cut · Ctrl+V to paste');
+      return;
+    }
+    guideClipRef.current = null;
     const count = selectedShapes.length;
     copiedShapesRef.current = selectedShapes.map((s) => ({
       ...s,
@@ -942,20 +1012,29 @@ export function LogoStudioView({
     pasteCountRef.current = -1;
     deleteShapes(selectedIds);
     flashClipboardNotice(`Cut ${count} ${count === 1 ? 'layer' : 'layers'} · Ctrl+V to paste`);
-  }, [deleteShapes, flashClipboardNotice, selectedIds, selectedShapes]);
+  }, [commitDoc, deleteShapes, doc, flashClipboardNotice, selGuides, selectedGuideParts, selectedIds, selectedShapes]);
 
   const pasteCopiedShapes = useCallback(() => {
     const src = copiedShapesRef.current;
-    if (src.length === 0) return false;
+    const gClip = guideClipRef.current;
+    if (src.length === 0 && !gClip) return false;
     pasteCountRef.current += 1;
     const step = VIEWBOX_SIZE / Math.max(2, doc.gridSteps);
     const offset = round1(Math.min(step, 48) * pasteCountRef.current);
-    const copies = cloneShapesWithOffset(src, offset);
-    commitDoc({ ...doc, shapes: [...doc.shapes, ...copies] });
-    setSelectedIds(copies.map((c) => c.id));
-    flashClipboardNotice(`Pasted ${copies.length} ${copies.length === 1 ? 'layer' : 'layers'}`);
+    const copies = src.length > 0 ? cloneShapesWithOffset(src, offset) : [];
+    const gCopies = gClip ? cloneGuides(gClip, offset) : { circles: [], lines: [] };
+    commitDoc(addGuideCopies({ ...doc, shapes: [...doc.shapes, ...copies] }, gCopies));
+    if (copies.length > 0) {
+      keepGuidesRef.current = true;
+      setSelectedIds(copies.map((c) => c.id));
+    } else {
+      setSelectedIds([]);
+    }
+    selectGuideCopies(gCopies);
+    const gN = gCopies.circles.length + gCopies.lines.length;
+    flashClipboardNotice(`Pasted ${[copies.length > 0 ? `${copies.length} ${copies.length === 1 ? 'layer' : 'layers'}` : '', gN > 0 ? `${gN} guide${gN === 1 ? '' : 's'}` : ''].filter(Boolean).join(' + ')}`);
     return true;
-  }, [cloneShapesWithOffset, commitDoc, doc, flashClipboardNotice]);
+  }, [cloneGuides, cloneShapesWithOffset, commitDoc, doc, flashClipboardNotice]);
 
   // Tool & Operation switching
   const selectTool = useCallback((next: ToolId) => {
@@ -1060,7 +1139,7 @@ export function LogoStudioView({
         redo();
         return;
       }
-      if (mod && key === 'c' && selectedShapes.length > 0) {
+      if (mod && key === 'c' && (selectedShapes.length > 0 || selGuides.length > 0)) {
         const selText = window.getSelection?.()?.toString();
         if (!selText) {
           e.preventDefault();
@@ -1068,7 +1147,7 @@ export function LogoStudioView({
           return;
         }
       }
-      if (mod && key === 'x' && selectedShapes.length > 0) {
+      if (mod && key === 'x' && (selectedShapes.length > 0 || selGuides.length > 0)) {
         const selText = window.getSelection?.()?.toString();
         if (!selText) {
           e.preventDefault();
@@ -1076,7 +1155,7 @@ export function LogoStudioView({
           return;
         }
       }
-      if (mod && key === 'v' && copiedShapesRef.current.length > 0) {
+      if (mod && key === 'v' && (copiedShapesRef.current.length > 0 || guideClipRef.current)) {
         if (pasteFallbackTimerRef.current) window.clearTimeout(pasteFallbackTimerRef.current);
         pasteFallbackTimerRef.current = window.setTimeout(() => {
           pasteFallbackTimerRef.current = null;
@@ -1084,7 +1163,7 @@ export function LogoStudioView({
         }, 30);
         return;
       }
-      if (mod && key === 'd' && selectedShapes.length > 0) {
+      if (mod && key === 'd' && (selectedShapes.length > 0 || selGuides.length > 0)) {
         e.preventDefault();
         duplicateSelected();
         return;
@@ -1185,7 +1264,7 @@ export function LogoStudioView({
           }
         }
       }
-      if (!isEditing && copiedShapesRef.current.length > 0) {
+      if (!isEditing && (copiedShapesRef.current.length > 0 || guideClipRef.current)) {
         e.preventDefault();
         pasteCopiedShapes();
       }
@@ -1933,20 +2012,7 @@ export function LogoStudioView({
       }
     }
 
-    // tool === 'select' clicked empty canvas background
-    if (traceImage && !traceImage.locked) {
-      if (!e.shiftKey) setSelectedIds([]);
-      e.currentTarget.setPointerCapture(e.pointerId);
-      dragRef.current = {
-        type: 'move-trace',
-        startSvgX: rawX,
-        startSvgY: rawY,
-        originX: traceImage.x,
-        originY: traceImage.y,
-      };
-      return;
-    }
-
+    // tool === 'select' clicked empty canvas background (the trace image only moves in its own adjust mode)
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = {
       type: 'marquee',
@@ -4312,15 +4378,22 @@ export function LogoStudioView({
                 )}
 
                 {(guideCount(doc.guides) > 0 || (doc.fills?.length ?? 0) > 0) && (
-                  <div className="rounded-md border border-neutral-200 bg-surface p-2 space-y-1.5 min-w-0" role="group" aria-label="Construction layers">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex flex-wrap items-center gap-1.5 text-xs font-semibold text-neutral-800 min-w-0">
-                        <GuideCircleIcon className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-                        <span>Construction</span>
-                        <span className="px-1.5 py-0.5 rounded-pill bg-neutral-200/80 text-neutral-700 text-[11px] font-medium">
-                          {guideCount(doc.guides)} guides · {doc.fills?.length ?? 0} fills
-                        </span>
-                      </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 min-w-0" role="group" aria-label="Construction layers">
+                    <span className="inline-flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-600 min-w-0">
+                      <GuideCircleIcon className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                      <span>{guideCount(doc.guides)} guides · {doc.fills?.length ?? 0} fills in the list</span>
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {selGuides.length + selFills.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={deleteSelection}
+                          className="t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md border border-neutral-300 bg-surface text-xs font-medium text-neutral-800 hover:bg-neutral-50"
+                        >
+                          <TrashIcon className="w-4 h-4" />
+                          Delete {selectionCount} selected
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setShowGuides((v) => !v)}
@@ -4332,23 +4405,15 @@ export function LogoStudioView({
                         {showGuides ? <EyeIcon className="w-4 h-4" /> : <EyeOffIcon className="w-4 h-4" />}
                       </button>
                     </div>
-                    {selGuides.length + selFills.length > 0 && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-md bg-neutral-100/90 border border-neutral-200">
-                        <span className="text-xs font-medium text-neutral-700">
-                          {selectionCount} selected
-                          {selectedIds.length > 0 ? ` (${selectedIds.length} layer${selectedIds.length === 1 ? '' : 's'})` : ''}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={deleteSelection}
-                          className="t-press inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-md border border-neutral-300 bg-surface text-xs font-medium text-neutral-800 hover:bg-neutral-50"
-                        >
-                          <TrashIcon className="w-4 h-4" />
-                          Delete selected
-                        </button>
-                      </div>
-                    )}
-                    <ul className="space-y-1" aria-label="Fills and guides">
+                  </div>
+                )}
+
+                {layerEntries.length === 0 && guideCount(doc.guides) === 0 && (doc.fills?.length ?? 0) === 0 ? (
+                  <p className="text-xs text-neutral-500 py-4 text-center">
+                    No shapes yet. Pick a tool below the canvas to draw on the grid.
+                  </p>
+                ) : (
+                  <ul className="space-y-1.5" aria-label="Logo layers from top to bottom">
                       {(doc.fills ?? []).map((f, i) => (
                         <li key={f.id} className={`flex items-center gap-1 rounded-md border pl-1 ${selFills.includes(f.id) ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
                           <button type="button" onClick={(e) => pickFill(f.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selFills.includes(f.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
@@ -4387,17 +4452,6 @@ export function LogoStudioView({
                           {selectedGuideId === l.id && <div className="basis-full px-1 pb-2 pr-2">{renderGuideEditor(l.id)}</div>}
                         </li>
                       ))}
-                    </ul>
-                    <p className="text-[11px] text-neutral-500">Click a row to select it on the canvas; Shift/Ctrl-click adds to the selection (also with layers). Delete removes everything selected. Fills apply after the layers below.</p>
-                  </div>
-                )}
-
-                {layerEntries.length === 0 ? (
-                  <p className="text-xs text-neutral-500 py-4 text-center">
-                    No shapes yet. Pick a tool below the canvas to draw on the grid{guideCount(doc.guides) > 0 ? '. Guides and fills are listed above.' : '.'}
-                  </p>
-                ) : (
-                  <ul className="space-y-1.5" aria-label="Logo layers from top to bottom">
                     {layerEntries.map((entry) => {
                       if (entry.type === 'group') {
                         const isCollapsed = Boolean(collapsedGroups[entry.groupId]);
