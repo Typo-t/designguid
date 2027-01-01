@@ -27,6 +27,20 @@ import {
   mirrorShapesAcrossCanvas,
   snapToGrid,
 } from '../lib/logoEngine';
+import {
+  MAX_GUIDES,
+  LogoGuides,
+  conditionKey,
+  conditionsAt,
+  emptyGuides,
+  exportConstructionSvg,
+  guideCount,
+  pathsToD,
+  regionPaths,
+  snapRadius,
+  snapToGuides,
+  spiralCircles,
+} from '../lib/logoConstruction';
 import { SavedLogo, saveLogoToLibrary } from '../lib/brandStore';
 import { Disclosure } from './Disclosure';
 import {
@@ -42,7 +56,10 @@ import {
   DownloadIcon,
   EyeIcon,
   EyeOffIcon,
+  FillPenIcon,
   GridIcon,
+  GuideCircleIcon,
+  GuideLineIcon,
   ImageIcon,
   IntersectIcon,
   LayersIcon,
@@ -80,8 +97,19 @@ export interface LogoStudioViewProps {
   }) => void;
 }
 
-type ToolId = 'select' | LogoShapeKind;
+type ToolId = 'select' | LogoShapeKind | 'guide-circle' | 'guide-line' | 'pen';
 type ResizeHandle = 'nw' | 'ne' | 'se' | 'sw';
+
+/** Construction guides and the fill pen: what the pointer is doing right now. */
+type GuideGesture =
+  | { type: 'new-circle'; cx: number; cy: number }
+  | { type: 'new-line'; x1: number; y1: number }
+  | { type: 'edit'; doc: LogoDoc; snapshot: LogoDoc; moved: boolean; apply: (rawX: number, rawY: number, mods: { alt: boolean; shift: boolean }) => LogoGuides }
+  | { type: 'pen'; mode: 'paint' | 'erase'; painted: Set<string>; snapshot: LogoDoc; doc: LogoDoc };
+
+type GuideDraft =
+  | { kind: 'circle'; cx: number; cy: number; r: number }
+  | { kind: 'line'; x1: number; y1: number; x2: number; y2: number };
 type ExportVariant = 'brand' | 'black' | 'white';
 
 interface HistoryState {
@@ -187,6 +215,8 @@ const OP_SHORT_LABEL: Record<LogoOperation, string> = {
 function cloneDoc(doc: LogoDoc): LogoDoc {
   return {
     ...doc,
+    ...(doc.guides ? { guides: { circles: doc.guides.circles.map((c) => ({ ...c })), lines: doc.guides.lines.map((l) => ({ ...l })) } } : {}),
+    ...(doc.fills ? { fills: doc.fills.map((f) => ({ ...f, cond: f.cond.map((c) => ({ ...c })), seed: [f.seed[0], f.seed[1]] as [number, number] })) } : {}),
     shapes: doc.shapes.map((s) => ({
       ...s,
       ...(s.points ? { points: s.points.map(([px, py]): [number, number] => [px, py]) } : {}),
@@ -305,6 +335,13 @@ export function LogoStudioView({
   const [traceDefaultOpen, setTraceDefaultOpen] = useState(false);
 
   const [hoverSnap, setHoverSnap] = useState<[number, number] | null>(null);
+  const [showGuides, setShowGuides] = useState(true);
+  const [guideDraft, setGuideDraft] = useState<GuideDraft | null>(null);
+  const [penHover, setPenHover] = useState<{ d: string; filled: boolean } | null>(null);
+  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
+  const [spiral, setSpiral] = useState({ r0: 380, ratio: 0.618, count: 7, angle: 0 });
+  const guideGesture = useRef<GuideGesture | null>(null);
+  const deleteGuideRef = useRef<(id: string) => void>(() => undefined);
   const [drawDraft, setDrawDraft] = useState<DrawDraft | null>(null);
   const [draftLine, setDraftLine] = useState<[number, number][]>([]);
 
@@ -847,6 +884,11 @@ export function LogoStudioView({
   const selectTool = useCallback((next: ToolId) => {
     setTool(next);
     setDrawDraft(null);
+    setGuideDraft(null);
+    setPenHover(null);
+    guideGesture.current = null;
+    // the construction controls live in the canvas settings, which show when no layer is selected
+    if (next === 'guide-circle' || next === 'guide-line' || next === 'pen') setSelectedIds([]);
     if (next !== 'line') setDraftLine([]);
   }, []);
 
@@ -984,10 +1026,35 @@ export function LogoStudioView({
           selectTool('line');
           return;
         }
+        if (key === 'g') {
+          e.preventDefault();
+          selectTool('guide-circle');
+          return;
+        }
+        if (key === 'h') {
+          e.preventDefault();
+          selectTool('guide-line');
+          return;
+        }
+        if (key === 'f') {
+          e.preventDefault();
+          selectTool('pen');
+          return;
+        }
       }
       if (e.key === 'Enter' && tool === 'line' && draftLine.length >= 2) {
         e.preventDefault();
         finishDraftLine(draftLine);
+        return;
+      }
+      if (e.key === 'Escape' && (guideGesture.current || guideDraft)) {
+        guideGesture.current = null;
+        setGuideDraft(null);
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedGuideId && (tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen')) {
+        e.preventDefault();
+        deleteGuideRef.current(selectedGuideId);
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0) {
@@ -1038,7 +1105,7 @@ export function LogoStudioView({
         pasteFallbackTimerRef.current = null;
       }
     };
-  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected]);
+  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selectedGuideId]);
 
   // Pointer coordinate mapping
   const clientToSvg = useCallback((clientX: number, clientY: number): [number, number] => {
@@ -1159,11 +1226,236 @@ export function LogoStudioView({
     }
   };
 
+  // ── Construction guides and the fill pen ──────────────────────────────────────────────────────────────────────────
+  const newGuideId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+
+  const snapIn = (guides: LogoGuides | undefined, x: number, y: number, alt: boolean): [number, number] =>
+    alt ? [round1(x), round1(y)] : snapToGuides(x, y, guides, 14) ?? snapToGrid(x, y, doc.grid, doc.gridSteps);
+  const snapPoint = (x: number, y: number, alt: boolean) => snapIn(doc.guides, x, y, alt);
+
+  const withGuides = (next: LogoGuides): LogoDoc => ({ ...doc, guides: guideCount(next) > 0 ? next : undefined });
+
+  const deleteGuide = (id: string) => {
+    const g = doc.guides;
+    if (!g) return;
+    const fills = (doc.fills ?? []).filter((f) => !f.cond.some((c) => c.id === id));
+    const next: LogoGuides = { circles: g.circles.filter((c) => c.id !== id), lines: g.lines.filter((l) => l.id !== id) };
+    commitDoc({ ...withGuides(next), fills: fills.length > 0 ? fills : undefined });
+    setSelectedGuideId(null);
+  };
+
+  deleteGuideRef.current = deleteGuide;
+
+  const updateGuide = (id: string, patch: Record<string, number>) => {
+    const g = doc.guides;
+    if (!g) return;
+    commitDoc(withGuides({
+      circles: g.circles.map((c) => (c.id === id ? { ...c, ...patch, r: Math.max(1, patch.r ?? c.r) } : c)),
+      lines: g.lines.map((l) => (l.id === id ? { ...l, ...patch } : l)),
+    }));
+  };
+
+  const addSpiral = () => {
+    const room = MAX_GUIDES - guideCount(doc.guides);
+    if (room <= 0) return;
+    const circles = spiralCircles(CENTER, CENTER, clamp(spiral.r0, 20, 900), clamp(spiral.ratio, 0.2, 0.95), clamp(Math.round(spiral.count), 2, 16), spiral.angle, () => newGuideId('gc')).slice(0, room);
+    const g = doc.guides ?? emptyGuides();
+    commitDoc({ ...doc, guides: { ...g, circles: [...g.circles, ...circles] } });
+    setShowGuides(true);
+  };
+
+  const clearFills = () => commitDoc({ ...doc, fills: undefined });
+  const clearGuides = () => {
+    commitDoc({ ...doc, guides: undefined, fills: undefined });
+    setSelectedGuideId(null);
+  };
+
+  const handleDownloadConstruction = () => {
+    if (!compiled.pathD && guideCount(doc.guides) === 0) return;
+    const svg = exportConstructionSvg(doc.guides, compiled.pathD, doc.fgColor, doc.bgColor, wordmarkText || doc.name);
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slugifyFile(wordmarkText || doc.name)}-construction.svg`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  /** Picks an existing guide under the pointer: centre and line ends first, then the rim or the line itself. */
+  const hitGuide = (rawX: number, rawY: number): { id: string; gesture: GuideGesture } | null => {
+    const g = doc.guides;
+    if (!g) return null;
+    const edit = (apply: (x: number, y: number, m: { alt: boolean; shift: boolean }) => LogoGuides): GuideGesture => ({ type: 'edit', doc, snapshot: doc, moved: false, apply });
+    const others = (id: string): LogoGuides => ({ circles: g.circles.filter((c) => c.id !== id), lines: g.lines.filter((l) => l.id !== id) });
+
+    for (const c of g.circles) {
+      if (Math.hypot(rawX - c.cx, rawY - c.cy) < 14) {
+        return { id: c.id, gesture: edit((x, y, m) => {
+          const [nx, ny] = snapIn(others(c.id), c.cx + (x - rawX), c.cy + (y - rawY), m.alt);
+          return { ...g, circles: g.circles.map((k) => (k.id === c.id ? { ...k, cx: nx, cy: ny } : k)) };
+        }) };
+      }
+    }
+    for (const l of g.lines) {
+      for (const end of [1, 2] as const) {
+        const ex = end === 1 ? l.x1 : l.x2, ey = end === 1 ? l.y1 : l.y2;
+        if (Math.hypot(rawX - ex, rawY - ey) < 14) {
+          return { id: l.id, gesture: edit((x, y, m) => {
+            const [nx, ny] = snapIn(others(l.id), x, y, m.alt);
+            return { ...g, lines: g.lines.map((k) => (k.id === l.id ? (end === 1 ? { ...k, x1: nx, y1: ny } : { ...k, x2: nx, y2: ny }) : k)) };
+          }) };
+        }
+      }
+    }
+    for (const c of g.circles) {
+      if (Math.abs(Math.hypot(rawX - c.cx, rawY - c.cy) - c.r) < 10) {
+        return { id: c.id, gesture: edit((x, y) => {
+          const r = round1(Math.max(4, snapRadius(c.cx, c.cy, Math.hypot(x - c.cx, y - c.cy), others(c.id))));
+          return { ...g, circles: g.circles.map((k) => (k.id === c.id ? { ...k, r } : k)) };
+        }) };
+      }
+    }
+    for (const l of g.lines) {
+      const dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy);
+      if (len > 1e-6 && Math.abs((dx * (rawY - l.y1) - dy * (rawX - l.x1)) / len) < 8) {
+        return { id: l.id, gesture: edit((x, y) => {
+          const mx = round1(x - rawX), my = round1(y - rawY);
+          return { ...g, lines: g.lines.map((k) => (k.id === l.id ? { ...k, x1: l.x1 + mx, y1: l.y1 + my, x2: l.x2 + mx, y2: l.y2 + my } : k)) };
+        }) };
+      }
+    }
+    return null;
+  };
+
+  const beginGuide = (rawX: number, rawY: number, sx: number, sy: number, e: ReactPointerEvent<SVGSVGElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const hit = hitGuide(rawX, rawY);
+    if (hit) {
+      setSelectedGuideId(hit.id);
+      guideGesture.current = hit.gesture;
+      return;
+    }
+    setSelectedGuideId(null);
+    if (tool === 'guide-circle') {
+      guideGesture.current = { type: 'new-circle', cx: sx, cy: sy };
+      setGuideDraft({ kind: 'circle', cx: sx, cy: sy, r: 0 });
+    } else {
+      guideGesture.current = { type: 'new-line', x1: sx, y1: sy };
+      setGuideDraft({ kind: 'line', x1: sx, y1: sy, x2: sx, y2: sy });
+    }
+  };
+
+  const moveGuide = (rawX: number, rawY: number, snapped: [number, number], e: ReactPointerEvent<SVGSVGElement>) => {
+    const gg = guideGesture.current;
+    if (!gg) return;
+    if (gg.type === 'new-circle') {
+      const r = round1(snapRadius(gg.cx, gg.cy, Math.hypot(rawX - gg.cx, rawY - gg.cy), doc.guides));
+      setGuideDraft({ kind: 'circle', cx: gg.cx, cy: gg.cy, r });
+    } else if (gg.type === 'new-line') {
+      let [x2, y2] = snapped;
+      if (e.shiftKey) {
+        const len = Math.hypot(x2 - gg.x1, y2 - gg.y1);
+        const a = Math.round(Math.atan2(y2 - gg.y1, x2 - gg.x1) / (Math.PI / 12)) * (Math.PI / 12);
+        x2 = round1(gg.x1 + Math.cos(a) * len);
+        y2 = round1(gg.y1 + Math.sin(a) * len);
+      }
+      setGuideDraft({ kind: 'line', x1: gg.x1, y1: gg.y1, x2, y2 });
+    } else if (gg.type === 'edit') {
+      gg.doc = { ...gg.doc, guides: gg.apply(rawX, rawY, { alt: e.altKey, shift: e.shiftKey }) };
+      gg.moved = true;
+      setLiveDoc(gg.doc);
+    }
+  };
+
+  const finishGuideGesture = () => {
+    const gg = guideGesture.current;
+    guideGesture.current = null;
+    if (!gg) return;
+    if (gg.type === 'pen') {
+      if (gg.doc !== gg.snapshot) commitFromSnapshot(gg.snapshot, gg.doc);
+      return;
+    }
+    if (gg.type === 'edit') {
+      if (gg.moved) commitFromSnapshot(gg.snapshot, gg.doc);
+      return;
+    }
+    const draft = guideDraft;
+    setGuideDraft(null);
+    if (!draft || guideCount(doc.guides) >= MAX_GUIDES) return;
+    const g = doc.guides ?? emptyGuides();
+    if (gg.type === 'new-circle' && draft.kind === 'circle' && draft.r >= 8) {
+      const id = newGuideId('gc');
+      commitDoc({ ...doc, guides: { ...g, circles: [...g.circles, { id, cx: draft.cx, cy: draft.cy, r: draft.r }] } });
+      setSelectedGuideId(id);
+    } else if (gg.type === 'new-line' && draft.kind === 'line' && Math.hypot(draft.x2 - draft.x1, draft.y2 - draft.y1) >= 20) {
+      const id = newGuideId('gl');
+      commitDoc({ ...doc, guides: { ...g, lines: [...g.lines, { id, x1: draft.x1, y1: draft.y1, x2: draft.x2, y2: draft.y2 }] } });
+      setSelectedGuideId(id);
+    }
+  };
+
+  /** Fill pen: a click fills the region under the pointer, dragging paints on, clicking a filled region erases it. */
+  const penApply = (x: number, y: number) => {
+    const g = guideGesture.current;
+    if (!g || g.type !== 'pen' || !g.doc.guides) return;
+    const cond = conditionsAt(g.doc.guides, x, y);
+    const key = conditionKey(cond);
+    if (g.painted.has(key)) return;
+    g.painted.add(key);
+    const fills = g.doc.fills ?? [];
+    const idx = fills.findIndex((f) => conditionKey(f.cond) === key);
+    let next = fills;
+    if (g.mode === 'paint' && idx < 0) {
+      next = [...fills, { id: newGuideId('fill'), op: opMode === 'cut' ? 'cut' : 'add', cond, seed: [round1(x), round1(y)] as [number, number] }];
+    } else if (g.mode === 'erase' && idx >= 0) {
+      next = fills.filter((_, i) => i !== idx);
+    }
+    if (next !== fills) {
+      g.doc = { ...g.doc, fills: next.length > 0 ? next : undefined };
+      setLiveDoc(g.doc);
+    }
+  };
+
+  const beginPen = (x: number, y: number, e: ReactPointerEvent<SVGSVGElement>) => {
+    const guides = doc.guides;
+    if (!guides || guideCount(guides) === 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const key = conditionKey(conditionsAt(guides, x, y));
+    const filled = (doc.fills ?? []).some((f) => conditionKey(f.cond) === key);
+    guideGesture.current = { type: 'pen', mode: filled ? 'erase' : 'paint', painted: new Set(), snapshot: doc, doc };
+    penApply(x, y);
+  };
+
+  const updatePenHover = (x: number, y: number) => {
+    const g = doc.guides;
+    if (!g || guideCount(g) === 0) {
+      setPenHover(null);
+      return;
+    }
+    const cond = conditionsAt(g, x, y);
+    const key = conditionKey(cond);
+    const filled = (doc.fills ?? []).some((f) => conditionKey(f.cond) === key);
+    const d = pathsToD(regionPaths(g, cond, [x, y]));
+    setPenHover((prev) => (prev && prev.d === d && prev.filled === filled ? prev : { d, filled }));
+  };
+
   // Canvas pointer handlers
   const handleCanvasPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
     const [rawX, rawY] = clientToSvg(e.clientX, e.clientY);
-    const [sx, sy] = e.altKey ? [round1(rawX), round1(rawY)] : snapToGrid(rawX, rawY, doc.grid, doc.gridSteps);
+    const [sx, sy] = snapPoint(rawX, rawY, e.altKey);
+
+    if (tool === 'pen') {
+      beginPen(rawX, rawY, e);
+      return;
+    }
+    if (tool === 'guide-circle' || tool === 'guide-line') {
+      beginGuide(rawX, rawY, sx, sy, e);
+      return;
+    }
 
     if (tool === 'line') {
       if (draftLine.length >= 3) {
@@ -1301,12 +1593,22 @@ export function LogoStudioView({
 
   const handleCanvasPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
     const [rawX, rawY] = clientToSvg(e.clientX, e.clientY);
-    const snapped = e.altKey ? ([round1(rawX), round1(rawY)] as [number, number]) : snapToGrid(rawX, rawY, doc.grid, doc.gridSteps);
+    const snapped = snapPoint(rawX, rawY, e.altKey);
 
-    if (tool !== 'select') {
+    if (tool !== 'select' && tool !== 'pen') {
       setHoverSnap(snapped);
     } else if (hoverSnap) {
       setHoverSnap(null);
+    }
+
+    if (tool === 'pen') {
+      if (guideGesture.current?.type === 'pen') penApply(rawX, rawY);
+      else updatePenHover(rawX, rawY);
+      return;
+    }
+    if ((tool === 'guide-circle' || tool === 'guide-line') && guideGesture.current) {
+      moveGuide(rawX, rawY, snapped, e);
+      return;
     }
 
     if (drawDraft) {
@@ -1426,6 +1728,11 @@ export function LogoStudioView({
   const handleCanvasPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+
+    if (guideGesture.current) {
+      finishGuideGesture();
+      return;
     }
 
     if (drawDraft) {
@@ -1795,6 +2102,9 @@ export function LogoStudioView({
     { id: 'rect', label: 'Squircle', shortcut: 'R', icon: <SquareIcon className="w-4 h-4 shrink-0" /> },
     { id: 'polygon', label: 'Polygon', shortcut: 'P', icon: <TriangleIcon className="w-4 h-4 shrink-0" /> },
     { id: 'line', label: 'Path', shortcut: 'L', icon: <PenLineIcon className="w-4 h-4 shrink-0" /> },
+    { id: 'guide-circle', label: 'Guide circle', shortcut: 'G', icon: <GuideCircleIcon className="w-4 h-4 shrink-0" /> },
+    { id: 'guide-line', label: 'Guide line', shortcut: 'H', icon: <GuideLineIcon className="w-4 h-4 shrink-0" /> },
+    { id: 'pen', label: 'Fill pen', shortcut: 'F', icon: <FillPenIcon className="w-4 h-4 shrink-0" /> },
   ];
 
   const gridOptions: { id: LogoGridType; label: string }[] = [
@@ -2025,7 +2335,10 @@ export function LogoStudioView({
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
-            onPointerLeave={() => setHoverSnap(null)}
+            onPointerLeave={() => {
+              setHoverSnap(null);
+              setPenHover(null);
+            }}
             onDoubleClick={handleCanvasDoubleClick}
             className={`block aspect-square w-full max-h-[58svh] sm:max-h-[calc(100svh-230px)] min-h-[280px] sm:min-h-[420px] mx-auto select-none touch-none ${
               tool === 'select' ? 'cursor-default' : 'cursor-crosshair'
@@ -2137,6 +2450,63 @@ export function LogoStudioView({
                 d={compiled.pathD}
                 fill={doc.fgColor}
                 fillRule="evenodd"
+                className="pointer-events-none"
+              />
+            )}
+
+            {/* Layer 3b: Construction guides, pen hover and drafts */}
+            {doc.guides && (showGuides || tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (
+              <g className="pointer-events-none" aria-hidden="true">
+                {doc.guides.circles.map((c) => {
+                  const on = selectedGuideId === c.id;
+                  return (
+                    <g key={c.id}>
+                      <circle cx={c.cx} cy={c.cy} r={c.r} fill="none" stroke={on ? '#ea580c' : '#2563eb'} strokeOpacity={0.85} strokeWidth={on ? 3 : 1.75} />
+                      <circle cx={c.cx} cy={c.cy} r={on ? 6 : 4} fill={on ? '#ea580c' : '#2563eb'} />
+                      {(tool === 'guide-circle' || on) && <rect x={c.cx + c.r - 5} y={c.cy - 5} width={10} height={10} fill="#fff" stroke={on ? '#ea580c' : '#2563eb'} strokeWidth={2} />}
+                    </g>
+                  );
+                })}
+                {doc.guides.lines.map((l) => {
+                  const on = selectedGuideId === l.id;
+                  const dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy) || 1;
+                  const ux = dx / len, uy = dy / len;
+                  return (
+                    <g key={l.id}>
+                      <line x1={l.x1 - ux * 3000} y1={l.y1 - uy * 3000} x2={l.x1 + ux * 3000} y2={l.y1 + uy * 3000} stroke={on ? '#ea580c' : '#2563eb'} strokeOpacity={0.85} strokeWidth={on ? 3 : 1.75} />
+                      <circle cx={l.x1} cy={l.y1} r={on ? 6 : 4.5} fill="#fff" stroke={on ? '#ea580c' : '#2563eb'} strokeWidth={2} />
+                      <circle cx={l.x2} cy={l.y2} r={on ? 6 : 4.5} fill="#fff" stroke={on ? '#ea580c' : '#2563eb'} strokeWidth={2} />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+            {tool === 'pen' && penHover && penHover.d && (
+              <path
+                d={penHover.d}
+                fill={penHover.filled ? 'rgba(220,38,38,0.28)' : 'rgba(37,99,235,0.3)'}
+                stroke={penHover.filled ? '#dc2626' : '#2563eb'}
+                strokeWidth={2}
+                fillRule="evenodd"
+                className="pointer-events-none"
+              />
+            )}
+            {guideDraft && guideDraft.kind === 'circle' && guideDraft.r > 0 && (
+              <g className="pointer-events-none">
+                <circle cx={guideDraft.cx} cy={guideDraft.cy} r={guideDraft.r} fill="none" stroke="#ea580c" strokeWidth={2.5} strokeDasharray="8 6" />
+                <line x1={guideDraft.cx} y1={guideDraft.cy} x2={guideDraft.cx + guideDraft.r} y2={guideDraft.cy} stroke="#ea580c" strokeWidth={1.5} />
+                <text x={guideDraft.cx + guideDraft.r / 2} y={guideDraft.cy - 8} fontSize={22} textAnchor="middle" fill="#ea580c">{`r ${guideDraft.r}`}</text>
+              </g>
+            )}
+            {guideDraft && guideDraft.kind === 'line' && (
+              <line
+                x1={guideDraft.x1}
+                y1={guideDraft.y1}
+                x2={guideDraft.x2}
+                y2={guideDraft.y2}
+                stroke="#ea580c"
+                strokeWidth={2.5}
+                strokeDasharray="8 6"
                 className="pointer-events-none"
               />
             )}
@@ -2426,6 +2796,16 @@ export function LogoStudioView({
               </g>
             )}
           </svg>
+          {(tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (
+            <div className="pointer-events-none absolute inset-x-2 bottom-2 rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
+              {tool === 'guide-circle' && 'Guide circle: drag from the centre. Snaps to centres, intersections and tangents (Alt = free). Drag a centre or rim to edit; Delete removes the selected guide.'}
+              {tool === 'guide-line' && 'Guide line: drag from one point to another (Shift = 15° steps). Drag an end point or the line to edit.'}
+              {tool === 'pen' &&
+                (guideCount(doc.guides) === 0
+                  ? 'Fill pen: draw guide circles or lines first (G / H), then fill the regions between them.'
+                  : `Fill pen: click a region to ${opMode === 'cut' ? 'cut it out' : 'fill it'}, drag to paint more, click a filled region to erase it.`)}
+            </div>
+          )}
 
           {/* Floating Top-Center Clipboard Feedback Pill */}
           {clipboardNotice && draftLine.length === 0 && (
@@ -2957,6 +3337,161 @@ export function LogoStudioView({
                           </button>
                         ))}
                       </div>
+                    </div>
+
+                    {/* Construction: guides, spiral generator, fill pen */}
+                    <div className="space-y-3 pt-3 border-t border-neutral-200 min-w-0">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-700">
+                        <GuideCircleIcon className="w-3.5 h-3.5 text-neutral-500" />
+                        <span>Construction</span>
+                      </span>
+                      <p className="text-xs text-neutral-600">
+                        <strong>Guide circle</strong> (G) and <strong>guide line</strong> (H) build the geometry, the <strong>fill pen</strong> (F) fills the regions between
+                        them: click to fill, drag to paint, click a filled region to erase. Add / Cut decides what the pen does. Everything snaps to centres, intersections and tangents (Alt = free).
+                      </p>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowGuides((v) => !v)}
+                          aria-pressed={showGuides}
+                          className={`t-press min-w-0 px-2 min-h-[48px] rounded-md border text-xs font-medium transition-colors ${
+                            showGuides ? 'bg-neutral-900 text-neutral-50 border-neutral-900' : 'bg-surface text-neutral-700 border-neutral-300 hover:bg-neutral-50'
+                          }`}
+                        >
+                          {showGuides ? 'Guides shown' : 'Guides hidden'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDownloadConstruction}
+                          disabled={guideCount(doc.guides) === 0}
+                          className="t-press min-w-0 inline-flex items-center justify-center gap-1.5 px-2 min-h-[48px] rounded-md border border-neutral-300 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
+                          title="Logo with its construction circles and lines, as a brand construction sheet"
+                        >
+                          <DownloadIcon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">Construction sheet</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={clearFills}
+                          disabled={!doc.fills || doc.fills.length === 0}
+                          className="t-press min-w-0 px-2 min-h-[48px] rounded-md border border-neutral-300 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
+                        >
+                          Clear fills ({doc.fills?.length ?? 0})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={clearGuides}
+                          disabled={guideCount(doc.guides) === 0}
+                          className="t-press min-w-0 px-2 min-h-[48px] rounded-md border border-neutral-300 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
+                        >
+                          Clear guides ({guideCount(doc.guides)})
+                        </button>
+                      </div>
+
+                      <fieldset className="rounded-md border border-neutral-200 p-2.5 min-w-0">
+                        <legend className="px-1 text-xs font-medium text-neutral-600">Spiral from circles</legend>
+                        <div className="grid grid-cols-2 gap-2">
+                          {([
+                            ['Start radius', 'r0', 20, 900, 1],
+                            ['Ratio', 'ratio', 0.2, 0.95, 0.001],
+                            ['Circles', 'count', 2, 16, 1],
+                            ['Start angle°', 'angle', -360, 360, 15],
+                          ] as const).map(([label, key, min, max, step]) => (
+                            <label key={key} className="block min-w-0 text-[11px] text-neutral-600">
+                              {label}
+                              <input
+                                type="number"
+                                min={min}
+                                max={max}
+                                step={step}
+                                value={spiral[key]}
+                                onChange={(e) => setSpiral((sp) => ({ ...sp, [key]: parseFloat(e.target.value) || 0 }))}
+                                className="mt-0.5 w-full min-w-0 px-2 min-h-[48px] border border-neutral-300 rounded-md text-sm"
+                              />
+                            </label>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={addSpiral}
+                          className="t-press mt-2 w-full px-3 min-h-[48px] rounded-md bg-neutral-900 text-neutral-50 text-xs font-medium hover:bg-neutral-700"
+                        >
+                          Add spiral
+                        </button>
+                        <p className="mt-2 text-[11px] text-neutral-500">Each circle touches the previous one from the inside; 0.618 gives the golden spiral.</p>
+                      </fieldset>
+
+                      {guideCount(doc.guides) > 0 && (
+                        <div className="max-h-64 overflow-y-auto space-y-2 pr-1" aria-label="Guides">
+                          {doc.guides?.circles.map((c, i) => (
+                            <div key={c.id} className={`rounded-md border p-2 min-w-0 ${selectedGuideId === c.id ? 'border-orange-500' : 'border-neutral-200'}`}>
+                              <div className="flex items-center justify-between gap-2">
+                                <button type="button" onClick={() => setSelectedGuideId(c.id)} className="text-xs font-medium text-neutral-700 min-h-[48px] min-w-[48px] text-left">
+                                  Circle {i + 1}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteGuide(c.id)}
+                                  aria-label={`Delete circle ${i + 1}`}
+                                  className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100"
+                                >
+                                  <TrashIcon className="w-4 h-4" />
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {(['cx', 'cy', 'r'] as const).map((k) => (
+                                  <label key={`${c.id}-${k}-${c[k]}`} className="block min-w-0 text-[11px] text-neutral-500">
+                                    {k === 'r' ? 'Radius' : k === 'cx' ? 'X' : 'Y'}
+                                    <input
+                                      type="number"
+                                      defaultValue={c[k]}
+                                      onBlur={(e) => {
+                                        const v = parseFloat(e.target.value);
+                                        if (isFinite(v) && v !== c[k]) updateGuide(c.id, { [k]: v });
+                                      }}
+                                      className="mt-0.5 w-full min-w-0 px-1.5 min-h-[48px] border border-neutral-300 rounded-md text-sm"
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                          {doc.guides?.lines.map((l, i) => (
+                            <div key={l.id} className={`rounded-md border p-2 min-w-0 ${selectedGuideId === l.id ? 'border-orange-500' : 'border-neutral-200'}`}>
+                              <div className="flex items-center justify-between gap-2">
+                                <button type="button" onClick={() => setSelectedGuideId(l.id)} className="text-xs font-medium text-neutral-700 min-h-[48px] min-w-[48px] text-left">
+                                  Line {i + 1}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteGuide(l.id)}
+                                  aria-label={`Delete line ${i + 1}`}
+                                  className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100"
+                                >
+                                  <TrashIcon className="w-4 h-4" />
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {(['x1', 'y1', 'x2', 'y2'] as const).map((k) => (
+                                  <label key={`${l.id}-${k}-${l[k]}`} className="block min-w-0 text-[11px] text-neutral-500">
+                                    {k}
+                                    <input
+                                      type="number"
+                                      defaultValue={l[k]}
+                                      onBlur={(e) => {
+                                        const v = parseFloat(e.target.value);
+                                        if (isFinite(v) && v !== l[k]) updateGuide(l.id, { [k]: v });
+                                      }}
+                                      className="mt-0.5 w-full min-w-0 px-1.5 min-h-[48px] border border-neutral-300 rounded-md text-sm"
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {/* Brand Color */}

@@ -1,4 +1,5 @@
 import ClipperLib from 'clipper-lib';
+import { LogoFill, LogoGuides, fillPaths, mirrorPaths } from './logoConstruction';
 
 export const VIEWBOX_SIZE = 1000;
 export const CENTER = 500;
@@ -47,6 +48,10 @@ export interface LogoDoc {
   fgColor: string;
   bgColor: string;
   shapes: LogoShape[];
+  /** construction circles and lines (not exported, see logoConstruction.ts) */
+  guides?: LogoGuides;
+  /** regions between the guides filled with the pen, applied after the shapes */
+  fills?: LogoFill[];
 }
 
 export interface LogoHealthCheck {
@@ -761,6 +766,35 @@ export function compileLogo(doc: LogoDoc): CompiledLogo {
         accum = next as CPath[];
       }
     }
+  }
+
+  // Pen fills: regions between the construction guides, applied after the shapes (mirrored by the document symmetry)
+  for (const fill of doc.fills ?? []) {
+    let layer: CPath[] = fillPaths(doc.guides, fill) as CPath[];
+    if (layer.length === 0) continue;
+    const sym = doc.symmetry;
+    if (sym === 'vertical' || sym === 'quad') layer = [...layer, ...(mirrorPaths(layer, 'x') as CPath[])];
+    if (sym === 'horizontal' || sym === 'quad') layer = [...layer, ...(mirrorPaths(layer, 'y') as CPath[])];
+    const clipper = new ClipperLib.Clipper();
+    if (fill.op === 'add') {
+      if (accum.length === 0) clipper.AddPaths(layer, ClipperLib.PolyType.ptSubject, true);
+      else {
+        clipper.AddPaths(accum, ClipperLib.PolyType.ptSubject, true);
+        clipper.AddPaths(layer, ClipperLib.PolyType.ptClip, true);
+      }
+    } else {
+      if (accum.length === 0) continue;
+      clipper.AddPaths(accum, ClipperLib.PolyType.ptSubject, true);
+      clipper.AddPaths(layer, ClipperLib.PolyType.ptClip, true);
+    }
+    const next = new ClipperLib.Paths();
+    clipper.Execute(
+      fill.op === 'add' ? ClipperLib.ClipType.ctUnion : ClipperLib.ClipType.ctDifference,
+      next,
+      ClipperLib.PolyFillType.pftNonZero,
+      ClipperLib.PolyFillType.pftNonZero
+    );
+    accum = next as CPath[];
   }
 
   if (accum.length === 0) {

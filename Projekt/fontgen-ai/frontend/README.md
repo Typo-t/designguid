@@ -370,3 +370,12 @@ Applies `GUIDES/03_EXECUTION/components.md` §9 and `layouting.md` §7: checked 
 leaves the viewport and the page never scrolls sideways. Primary navigation is an equal-width grid with short labels below `sm`
 (the sticky header went from 199px to 131px), the bottom action bar uses short labels below `sm`, selects are native. Repeat the
 check after UI changes (test recipe in `components.md` §9).
+
+### Logo Studio: construction mode
+
+Guide circles (`G`), guide lines (`H`) and the fill pen (`F`) in the Logo Studio (`src/lib/logoConstruction.ts`). Guides are stored in
+`LogoDoc.guides`, regions filled with the pen in `LogoDoc.fills`: a fill is the condition per guide (inside/outside a circle, left/right
+of a line) plus a seed point, so it follows the guides when they move. `compileLogo` computes each region with Clipper (canvas, cut down
+by every guide, only the connected piece at the seed) and applies it after the shapes (Add or Cut, mirrored by the document symmetry).
+Snapping to centres, quadrant points, intersections and tangents; radius snaps to tangency and equal size; spiral generator; construction
+sheet export (logo + guides). Guides and fills are not part of the clean SVG export. Method notes: `GUIDES/03_EXECUTION/logo.md` §5.

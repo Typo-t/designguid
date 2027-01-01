@@ -563,3 +563,32 @@ export function LayersIcon({ className = 'w-4 h-4' }: IconProps) {
     </svg>
   );
 }
+
+export function GuideCircleIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <circle cx="12" cy="12" r="8.5" strokeDasharray="3 3" />
+      <circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function GuideLineIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M3 19L21 5" strokeDasharray="3 3" />
+      <circle cx="6" cy="16.3" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="18" cy="7.7" r="1.25" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** Fill pen: a pen nib over a filled lens (region between two circles). */
+export function FillPenIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M4 14.5a5 5 0 0 1 8-2.2 5 5 0 0 1 0 5.4 5 5 0 0 1-8-3.2z" fill="currentColor" fillOpacity="0.25" />
+      <path d="M14 10l5.5-5.5a1.8 1.8 0 0 1 2.5 2.5L16.5 12.5 13 13.5z" />
+    </svg>
+  );
+}
