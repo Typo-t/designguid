@@ -224,6 +224,41 @@ function cloneDoc(doc: LogoDoc): LogoDoc {
   };
 }
 
+/** Number fields for one guide; a value is applied on blur or Enter. */
+function GuideFields({
+  fields,
+  cols,
+  onCommit,
+}: {
+  fields: { key: string; label: string; value: number }[];
+  cols: string;
+  onCommit: (key: string, value: number) => void;
+}) {
+  return (
+    <div className={`grid gap-1.5 ${cols}`}>
+      {fields.map((f) => (
+        <label key={`${f.key}-${f.value}`} className="block min-w-0 text-[11px] text-neutral-500">
+          {f.label}
+          <input
+            type="number"
+            inputMode="decimal"
+            step="any"
+            defaultValue={f.value}
+            onBlur={(e) => {
+              const v = parseFloat(e.target.value);
+              if (isFinite(v) && v !== f.value) onCommit(f.key, v);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            }}
+            className="mt-0.5 w-full min-w-0 px-1.5 min-h-[48px] border border-neutral-300 rounded-md text-sm"
+          />
+        </label>
+      ))}
+    </div>
+  );
+}
+
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
@@ -344,6 +379,7 @@ export function LogoStudioView({
   const guideGesture = useRef<GuideGesture | null>(null);
   const deleteGuideRef = useRef<(id: string) => void>(() => undefined);
   const deleteFillRef = useRef<(id: string) => void>(() => undefined);
+  const nudgeGuideRef = useRef<(id: string, dx: number, dy: number) => void>(() => undefined);
   useEffect(() => {
     if (selectedIds.length > 0) {
       setSelectedGuideId(null);
@@ -1060,6 +1096,12 @@ export function LogoStudioView({
         setGuideDraft(null);
         return;
       }
+      if (selectedGuideId && selectedIds.length === 0 && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        nudgeGuideRef.current(selectedGuideId, e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+        return;
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length === 0 && (selectedGuideId || selectedFillId)) {
         e.preventDefault();
         if (selectedGuideId) deleteGuideRef.current(selectedGuideId);
@@ -1299,6 +1341,93 @@ export function LogoStudioView({
     return f ? pathsToD(regionPaths(doc.guides, f.cond, f.seed)) : '';
   }, [doc.fills, doc.guides, selectedFillId]);
 
+  const nudgeGuide = (id: string, dx: number, dy: number) => {
+    const g = doc.guides;
+    if (!g) return;
+    commitDoc(withGuides({
+      circles: g.circles.map((c) => (c.id === id ? { ...c, cx: round1(c.cx + dx), cy: round1(c.cy + dy) } : c)),
+      lines: g.lines.map((l) => (l.id === id ? { ...l, x1: round1(l.x1 + dx), y1: round1(l.y1 + dy), x2: round1(l.x2 + dx), y2: round1(l.y2 + dy) } : l)),
+    }));
+  };
+  nudgeGuideRef.current = nudgeGuide;
+
+  const duplicateGuide = (id: string) => {
+    const g = doc.guides;
+    if (!g || guideCount(g) >= MAX_GUIDES) return;
+    const c = g.circles.find((x) => x.id === id);
+    const l = g.lines.find((x) => x.id === id);
+    if (c) {
+      const nid = newGuideId('gc');
+      commitDoc({ ...doc, guides: { ...g, circles: [...g.circles, { ...c, id: nid, cx: round1(c.cx + 40), cy: round1(c.cy + 40) }] } });
+      pickGuide(nid);
+    } else if (l) {
+      const nid = newGuideId('gl');
+      commitDoc({ ...doc, guides: { ...g, lines: [...g.lines, { ...l, id: nid, x1: round1(l.x1 + 40), y1: round1(l.y1 + 40), x2: round1(l.x2 + 40), y2: round1(l.y2 + 40) }] } });
+      pickGuide(nid);
+    }
+  };
+
+  /** Scale a circle's radius (for example by 0.618 or 1.618). */
+  const scaleCircle = (id: string, k: number) => {
+    const c = doc.guides?.circles.find((x) => x.id === id);
+    if (c) updateGuide(id, { r: round1(c.r * k) });
+  };
+
+  const straightenLine = (id: string, axis: 'h' | 'v') => {
+    const l = doc.guides?.lines.find((x) => x.id === id);
+    if (l) updateGuide(id, axis === 'h' ? { y2: l.y1 } : { x2: l.x1 });
+  };
+
+  /** Editor for the selected guide: numbers, golden scaling, straighten, duplicate, delete. */
+  const renderGuideEditor = (id: string) => {
+    const c = doc.guides?.circles.find((x) => x.id === id);
+    const l = doc.guides?.lines.find((x) => x.id === id);
+    if (!c && !l) return null;
+    const action = 't-press px-2.5 min-h-[48px] rounded-md border border-neutral-300 bg-surface text-xs font-medium text-neutral-700 hover:bg-neutral-50';
+    return (
+      <div className="space-y-2 min-w-0" aria-label="Edit guide">
+        {c && (
+          <>
+            <GuideFields
+              cols="grid-cols-3"
+              fields={[
+                { key: 'cx', label: 'X', value: c.cx },
+                { key: 'cy', label: 'Y', value: c.cy },
+                { key: 'r', label: 'Radius', value: c.r },
+              ]}
+              onCommit={(k, v) => updateGuide(id, { [k]: v })}
+            />
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" onClick={() => scaleCircle(id, 0.618)} className={action} title="Radius × 0.618 (golden ratio)">× 0.618</button>
+              <button type="button" onClick={() => scaleCircle(id, 1.618)} className={action} title="Radius × 1.618 (golden ratio)">× 1.618</button>
+              <button type="button" onClick={() => duplicateGuide(id)} className={action}>Duplicate</button>
+            </div>
+          </>
+        )}
+        {l && (
+          <>
+            <GuideFields
+              cols="grid-cols-2"
+              fields={[
+                { key: 'x1', label: 'x1', value: l.x1 },
+                { key: 'y1', label: 'y1', value: l.y1 },
+                { key: 'x2', label: 'x2', value: l.x2 },
+                { key: 'y2', label: 'y2', value: l.y2 },
+              ]}
+              onCommit={(k, v) => updateGuide(id, { [k]: v })}
+            />
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" onClick={() => straightenLine(id, 'h')} className={action}>Horizontal</button>
+              <button type="button" onClick={() => straightenLine(id, 'v')} className={action}>Vertical</button>
+              <button type="button" onClick={() => duplicateGuide(id)} className={action}>Duplicate</button>
+            </div>
+          </>
+        )}
+        <p className="text-[11px] text-neutral-500">Drag on the canvas (centre, rim, end points or the line), type exact values, or nudge with the arrow keys (Shift = 10).</p>
+      </div>
+    );
+  };
+
   const clearFills = () => commitDoc({ ...doc, fills: undefined });
   const clearGuides = () => {
     commitDoc({ ...doc, guides: undefined, fills: undefined });
@@ -1320,14 +1449,14 @@ export function LogoStudioView({
   };
 
   /** Picks an existing guide under the pointer: centre and line ends first, then the rim or the line itself. */
-  const hitGuide = (rawX: number, rawY: number): { id: string; gesture: GuideGesture } | null => {
+  const hitGuide = (rawX: number, rawY: number, k = 1): { id: string; gesture: GuideGesture } | null => {
     const g = doc.guides;
     if (!g) return null;
     const edit = (apply: (x: number, y: number, m: { alt: boolean; shift: boolean }) => LogoGuides): GuideGesture => ({ type: 'edit', doc, snapshot: doc, moved: false, apply });
     const others = (id: string): LogoGuides => ({ circles: g.circles.filter((c) => c.id !== id), lines: g.lines.filter((l) => l.id !== id) });
 
     for (const c of g.circles) {
-      if (Math.hypot(rawX - c.cx, rawY - c.cy) < 14) {
+      if (Math.hypot(rawX - c.cx, rawY - c.cy) < 14 * k) {
         return { id: c.id, gesture: edit((x, y, m) => {
           const [nx, ny] = snapIn(others(c.id), c.cx + (x - rawX), c.cy + (y - rawY), m.alt);
           return { ...g, circles: g.circles.map((k) => (k.id === c.id ? { ...k, cx: nx, cy: ny } : k)) };
@@ -1337,7 +1466,7 @@ export function LogoStudioView({
     for (const l of g.lines) {
       for (const end of [1, 2] as const) {
         const ex = end === 1 ? l.x1 : l.x2, ey = end === 1 ? l.y1 : l.y2;
-        if (Math.hypot(rawX - ex, rawY - ey) < 14) {
+        if (Math.hypot(rawX - ex, rawY - ey) < 14 * k) {
           return { id: l.id, gesture: edit((x, y, m) => {
             const [nx, ny] = snapIn(others(l.id), x, y, m.alt);
             return { ...g, lines: g.lines.map((k) => (k.id === l.id ? (end === 1 ? { ...k, x1: nx, y1: ny } : { ...k, x2: nx, y2: ny }) : k)) };
@@ -1346,7 +1475,7 @@ export function LogoStudioView({
       }
     }
     for (const c of g.circles) {
-      if (Math.abs(Math.hypot(rawX - c.cx, rawY - c.cy) - c.r) < 10) {
+      if (Math.abs(Math.hypot(rawX - c.cx, rawY - c.cy) - c.r) < 10 * k) {
         return { id: c.id, gesture: edit((x, y) => {
           const r = round1(Math.max(4, snapRadius(c.cx, c.cy, Math.hypot(x - c.cx, y - c.cy), others(c.id))));
           return { ...g, circles: g.circles.map((k) => (k.id === c.id ? { ...k, r } : k)) };
@@ -1355,7 +1484,7 @@ export function LogoStudioView({
     }
     for (const l of g.lines) {
       const dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy);
-      if (len > 1e-6 && Math.abs((dx * (rawY - l.y1) - dy * (rawX - l.x1)) / len) < 8) {
+      if (len > 1e-6 && Math.abs((dx * (rawY - l.y1) - dy * (rawX - l.x1)) / len) < 8 * k) {
         return { id: l.id, gesture: edit((x, y) => {
           const mx = round1(x - rawX), my = round1(y - rawY);
           return { ...g, lines: g.lines.map((k) => (k.id === l.id ? { ...k, x1: l.x1 + mx, y1: l.y1 + my, x2: l.x2 + mx, y2: l.y2 + my } : k)) };
@@ -1367,9 +1496,9 @@ export function LogoStudioView({
 
   const beginGuide = (rawX: number, rawY: number, sx: number, sy: number, e: ReactPointerEvent<SVGSVGElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
-    const hit = hitGuide(rawX, rawY);
+    const hit = hitGuide(rawX, rawY, e.pointerType === 'touch' ? 2 : 1);
     if (hit) {
-      setSelectedGuideId(hit.id);
+      pickGuide(hit.id);
       guideGesture.current = hit.gesture;
       return;
     }
@@ -1519,7 +1648,7 @@ export function LogoStudioView({
 
     // tool === 'select' clicked empty canvas background: a visible guide under the pointer is picked (and can be dragged)
     if (guideCount(doc.guides) > 0 && showGuides) {
-      const hit = hitGuide(rawX, rawY);
+      const hit = hitGuide(rawX, rawY, e.pointerType === 'touch' ? 2 : 1);
       if (hit) {
         e.currentTarget.setPointerCapture(e.pointerId);
         pickGuide(hit.id);
@@ -2508,8 +2637,12 @@ export function LogoStudioView({
                   return (
                     <g key={c.id}>
                       <circle cx={c.cx} cy={c.cy} r={c.r} fill="none" stroke={on ? '#ea580c' : '#2563eb'} strokeOpacity={0.85} strokeWidth={on ? 3 : 1.75} />
-                      <circle cx={c.cx} cy={c.cy} r={on ? 6 : 4} fill={on ? '#ea580c' : '#2563eb'} />
-                      {(tool === 'guide-circle' || on) && <rect x={c.cx + c.r - 5} y={c.cy - 5} width={10} height={10} fill="#fff" stroke={on ? '#ea580c' : '#2563eb'} strokeWidth={2} />}
+                      <circle cx={c.cx} cy={c.cy} r={on ? 9 : 4} fill={on ? '#ea580c' : '#2563eb'} />
+                      {on &&
+                        ([[c.cx + c.r, c.cy], [c.cx - c.r, c.cy], [c.cx, c.cy - c.r], [c.cx, c.cy + c.r]] as const).map(([hx, hy], hi) => (
+                          <rect key={hi} x={hx - 8} y={hy - 8} width={16} height={16} fill="#fff" stroke="#ea580c" strokeWidth={2.5} />
+                        ))}
+                      {!on && tool === 'guide-circle' && <rect x={c.cx + c.r - 5} y={c.cy - 5} width={10} height={10} fill="#fff" stroke="#2563eb" strokeWidth={2} />}
                     </g>
                   );
                 })}
@@ -2520,8 +2653,8 @@ export function LogoStudioView({
                   return (
                     <g key={l.id}>
                       <line x1={l.x1 - ux * 3000} y1={l.y1 - uy * 3000} x2={l.x1 + ux * 3000} y2={l.y1 + uy * 3000} stroke={on ? '#ea580c' : '#2563eb'} strokeOpacity={0.85} strokeWidth={on ? 3 : 1.75} />
-                      <circle cx={l.x1} cy={l.y1} r={on ? 6 : 4.5} fill="#fff" stroke={on ? '#ea580c' : '#2563eb'} strokeWidth={2} />
-                      <circle cx={l.x2} cy={l.y2} r={on ? 6 : 4.5} fill="#fff" stroke={on ? '#ea580c' : '#2563eb'} strokeWidth={2} />
+                      <circle cx={l.x1} cy={l.y1} r={on ? 10 : 4.5} fill="#fff" stroke={on ? '#ea580c' : '#2563eb'} strokeWidth={on ? 3 : 2} />
+                      <circle cx={l.x2} cy={l.y2} r={on ? 10 : 4.5} fill="#fff" stroke={on ? '#ea580c' : '#2563eb'} strokeWidth={on ? 3 : 2} />
                     </g>
                   );
                 })}
@@ -3301,6 +3434,25 @@ export function LogoStudioView({
                 ) : (
                   /* CANVAS & TRACING SETTINGS */
                   <div className="t-panel-reveal space-y-4 min-w-0">
+                    {selectedGuideId && renderGuideEditor(selectedGuideId) && (
+                      <div className="space-y-2 pb-3 border-b border-neutral-200 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-orange-700">
+                            <GuideCircleIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span>Selected guide</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => deleteGuide(selectedGuideId)}
+                            aria-label="Delete selected guide"
+                            className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100"
+                          >
+                            <TrashIcon className="w-4 h-4" />
+                          </button>
+                        </div>
+                        {renderGuideEditor(selectedGuideId)}
+                      </div>
+                    )}
                     {/* Grid */}
                     <div className="space-y-2.5 min-w-0">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-700">
@@ -3808,7 +3960,7 @@ export function LogoStudioView({
                         </li>
                       ))}
                       {(doc.guides?.circles ?? []).map((c, i) => (
-                        <li key={c.id} className={`flex items-center gap-1 rounded-md border pl-1 ${selectedGuideId === c.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
+                        <li key={c.id} className={`flex flex-wrap items-center gap-1 rounded-md border pl-1 ${selectedGuideId === c.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
                           <button type="button" onClick={() => pickGuide(c.id)} aria-pressed={selectedGuideId === c.id} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
                             <GuideCircleIcon className="w-4 h-4 shrink-0 text-neutral-500" />
                             <span className="truncate">Guide circle {i + 1} · r {Math.round(c.r)}</span>
@@ -3816,10 +3968,11 @@ export function LogoStudioView({
                           <button type="button" onClick={() => deleteGuide(c.id)} aria-label={`Delete guide circle ${i + 1}`} className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100">
                             <TrashIcon className="w-4 h-4" />
                           </button>
+                          {selectedGuideId === c.id && <div className="basis-full px-1 pb-2 pr-2">{renderGuideEditor(c.id)}</div>}
                         </li>
                       ))}
                       {(doc.guides?.lines ?? []).map((l, i) => (
-                        <li key={l.id} className={`flex items-center gap-1 rounded-md border pl-1 ${selectedGuideId === l.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
+                        <li key={l.id} className={`flex flex-wrap items-center gap-1 rounded-md border pl-1 ${selectedGuideId === l.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
                           <button type="button" onClick={() => pickGuide(l.id)} aria-pressed={selectedGuideId === l.id} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
                             <GuideLineIcon className="w-4 h-4 shrink-0 text-neutral-500" />
                             <span className="truncate">Guide line {i + 1}</span>
@@ -3827,6 +3980,7 @@ export function LogoStudioView({
                           <button type="button" onClick={() => deleteGuide(l.id)} aria-label={`Delete guide line ${i + 1}`} className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100">
                             <TrashIcon className="w-4 h-4" />
                           </button>
+                          {selectedGuideId === l.id && <div className="basis-full px-1 pb-2 pr-2">{renderGuideEditor(l.id)}</div>}
                         </li>
                       ))}
                     </ul>
