@@ -21,6 +21,9 @@ export interface GuideCircle {
   cx: number;
   cy: number;
   r: number;
+  /** Stacking position in the layer list (see LogoFill.after); has no effect on the result. */
+  after?: string | null;
+  hidden?: boolean;
 }
 
 export interface GuideLine {
@@ -29,6 +32,8 @@ export interface GuideLine {
   y1: number;
   x2: number;
   y2: number;
+  after?: string | null;
+  hidden?: boolean;
 }
 
 export interface LogoGuides {
@@ -70,7 +75,11 @@ export function sanitizeGuides(raw: unknown): LogoGuides | undefined {
       if (!c || typeof c !== 'object') continue;
       const o = c as Record<string, unknown>;
       if (typeof o.id !== 'string') continue;
-      circles.push({ id: o.id.slice(0, 40), cx: num(o.cx), cy: num(o.cy), r: Math.max(1, Math.min(5000, num(o.r, 1))) });
+      const gc: GuideCircle = { id: o.id.slice(0, 40), cx: num(o.cx), cy: num(o.cy), r: Math.max(1, Math.min(5000, num(o.r, 1))) };
+      if (o.after === null) gc.after = null;
+      else if (typeof o.after === 'string') gc.after = o.after.slice(0, 60);
+      if (o.hidden === true) gc.hidden = true;
+      circles.push(gc);
     }
   }
   if (Array.isArray(r.lines)) {
@@ -78,7 +87,11 @@ export function sanitizeGuides(raw: unknown): LogoGuides | undefined {
       if (!l || typeof l !== 'object') continue;
       const o = l as Record<string, unknown>;
       if (typeof o.id !== 'string') continue;
-      lines.push({ id: o.id.slice(0, 40), x1: num(o.x1), y1: num(o.y1), x2: num(o.x2), y2: num(o.y2) });
+      const gl: GuideLine = { id: o.id.slice(0, 40), x1: num(o.x1), y1: num(o.y1), x2: num(o.x2), y2: num(o.y2) };
+      if (o.after === null) gl.after = null;
+      else if (typeof o.after === 'string') gl.after = o.after.slice(0, 60);
+      if (o.hidden === true) gl.hidden = true;
+      lines.push(gl);
     }
   }
   return circles.length || lines.length ? { circles, lines } : undefined;

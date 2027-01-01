@@ -230,10 +230,10 @@ const OP_SHORT_LABEL: Record<LogoOperation, string> = {
 
 /** A fill is stacked right after one shape. When that shape is deleted, the fill slides down to the next shape below it. */
 function reanchorFills(prev: LogoDoc, next: LogoDoc): LogoDoc {
-  if (!next.fills || next.fills.length === 0) return next;
+  if ((!next.fills || next.fills.length === 0) && guideCount(next.guides) === 0) return next;
   const nextIds = new Set(next.shapes.map((sh) => sh.id));
   let changed = false;
-  const fills = next.fills.map((f) => {
+  const fills = (next.fills ?? []).map((f) => {
     if (typeof f.after !== 'string' || nextIds.has(f.after)) return f;
     const pi = prev.shapes.findIndex((sh) => sh.id === f.after);
     if (pi < 0) return f;
@@ -241,7 +241,16 @@ function reanchorFills(prev: LogoDoc, next: LogoDoc): LogoDoc {
     for (let k = pi - 1; k >= 0; k--) if (nextIds.has(prev.shapes[k].id)) return { ...f, after: prev.shapes[k].id };
     return { ...f, after: null };
   });
-  return changed ? { ...next, fills } : next;
+  const fix = <T extends { after?: string | null }>(it: T): T => {
+    if (typeof it.after !== 'string' || nextIds.has(it.after)) return it;
+    const pi = prev.shapes.findIndex((sh) => sh.id === it.after);
+    if (pi < 0) return it;
+    changed = true;
+    for (let k = pi - 1; k >= 0; k--) if (nextIds.has(prev.shapes[k].id)) return { ...it, after: prev.shapes[k].id };
+    return { ...it, after: null };
+  };
+  const guides = next.guides ? { circles: next.guides.circles.map(fix), lines: next.guides.lines.map(fix) } : next.guides;
+  return changed ? { ...next, fills: fills.length ? fills : next.fills, guides } : next;
 }
 
 function cloneDoc(doc: LogoDoc): LogoDoc {
@@ -430,6 +439,71 @@ export function LogoStudioView({
       mq.removeEventListener('change', layout);
     };
   }, [panelOpen]);
+  // Zoom & pan: the svg viewBox is a square window into the 1000x1000 canvas (scroll = zoom at the cursor, Space/middle drag = pan)
+  const [view, setView] = useState<{ x: number; y: number; w: number }>({ x: 0, y: 0, w: VIEWBOX_SIZE });
+  const viewU = view.w / VIEWBOX_SIZE; // canvas units per "unzoomed unit"; handle sizes and hit areas scale with it
+  const zoomAt = useCallback((clientX: number, clientY: number, factor: number) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return;
+    setView((v) => {
+      const w = clamp(v.w / factor, VIEWBOX_SIZE / 16, VIEWBOX_SIZE);
+      const fx = (clientX - rect.left) / rect.width, fy = (clientY - rect.top) / rect.height;
+      const cx = v.x + fx * v.w, cy = v.y + fy * v.w;
+      return { w, x: clamp(cx - fx * w, 0, VIEWBOX_SIZE - w), y: clamp(cy - fy * w, 0, VIEWBOX_SIZE - w) };
+    });
+  }, []);
+  const zoomStep = useCallback((factor: number) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (rect) zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, factor);
+  }, [zoomAt]);
+  const fitView = useCallback(() => setView({ x: 0, y: 0, w: VIEWBOX_SIZE }), []);
+  const panRef = useRef<{ cx: number; cy: number; vx: number; vy: number } | null>(null);
+  const spaceRef = useRef(false);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const k = e.deltaMode === 1 ? 33 : 1; // lines -> px
+      zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * k * (e.ctrlKey ? 0.01 : 0.0018)));
+    };
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onWheel);
+  }, [zoomAt]);
+  useEffect(() => {
+    const isTyping = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null;
+      return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+    };
+    const inCanvas = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null;
+      return !el || el === document.body || !!el.closest?.('section[aria-label="Logo Studio Canvas"]');
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || isTyping(e.target) || !inCanvas(e.target)) return;
+      e.preventDefault();
+      spaceRef.current = true;
+      setSpaceHeld(true);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      spaceRef.current = false;
+      setSpaceHeld(false);
+    };
+    const blur = () => {
+      spaceRef.current = false;
+      setSpaceHeld(false);
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
   const togglePanel = useCallback(() => {
     setPanelOpen((v) => {
       try {
@@ -1187,6 +1261,12 @@ export function LogoStudioView({
         setSelFills((doc.fills ?? []).map((f) => f.id));
         return;
       }
+      if (mod && (e.key === '0' || e.key === '=' || e.key === '+' || e.key === '-')) {
+        e.preventDefault();
+        if (e.key === '0') fitView();
+        else zoomStep(e.key === '-' ? 1 / 1.4 : 1.4);
+        return;
+      }
       if (mod && e.key === '\\') {
         e.preventDefault();
         togglePanel();
@@ -1353,7 +1433,7 @@ export function LogoStudioView({
         pasteFallbackTimerRef.current = null;
       }
     };
-  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selGuides, selFills, traceEdit, togglePanel]);
+  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selGuides, selFills, traceEdit, togglePanel, fitView, zoomStep]);
 
   // Pointer coordinate mapping
   const clientToSvg = useCallback((clientX: number, clientY: number): [number, number] => {
@@ -1361,10 +1441,10 @@ export function LogoStudioView({
     if (!svg) return [CENTER, CENTER];
     const rect = svg.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return [CENTER, CENTER];
-    const x = clamp(((clientX - rect.left) / rect.width) * VIEWBOX_SIZE, 0, VIEWBOX_SIZE);
-    const y = clamp(((clientY - rect.top) / rect.height) * VIEWBOX_SIZE, 0, VIEWBOX_SIZE);
+    const x = clamp(view.x + ((clientX - rect.left) / rect.width) * view.w, 0, VIEWBOX_SIZE);
+    const y = clamp(view.y + ((clientY - rect.top) / rect.height) * view.w, 0, VIEWBOX_SIZE);
     return [x, y];
-  }, []);
+  }, [view]);
 
   const handleOpMode = (nextOp: LogoOperation) => {
     setOpMode(nextOp);
@@ -1478,7 +1558,7 @@ export function LogoStudioView({
   const newGuideId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
 
   const snapIn = (guides: LogoGuides | undefined, x: number, y: number, alt: boolean): [number, number] =>
-    alt ? [round1(x), round1(y)] : snapToGuides(x, y, guides, 14) ?? snapToGrid(x, y, doc.grid, doc.gridSteps);
+    alt ? [round1(x), round1(y)] : snapToGuides(x, y, guides, 14 * viewU) ?? snapToGrid(x, y, doc.grid, doc.gridSteps);
   const snapPoint = (x: number, y: number, alt: boolean) => snapIn(doc.guides, x, y, alt);
 
   const withGuides = (next: LogoGuides): LogoDoc => ({ ...doc, guides: guideCount(next) > 0 ? next : undefined });
@@ -1616,6 +1696,62 @@ export function LogoStudioView({
     const idx = doc.shapes.findIndex((sh) => sh.id === f.after);
     return idx >= 0 ? idx : n - 1;
   };
+  const guideSlot = (g: { after?: string | null }): number => {
+    const n = doc.shapes.length;
+    if (g.after === null) return -1;
+    if (g.after === undefined) return n - 1;
+    const idx = doc.shapes.findIndex((sh) => sh.id === g.after);
+    return idx >= 0 ? idx : n - 1;
+  };
+  const moveGuideRow = (id: string, dir: 1 | -1) => {
+    const g = doc.guides;
+    if (!g) return;
+    const n = doc.shapes.length;
+    const mv = <T extends { id: string; after?: string | null }>(it: T): T => {
+      if (it.id !== id) return it;
+      const slot = Math.max(-1, Math.min(n - 1, guideSlot(it) + dir));
+      return { ...it, after: slot < 0 ? null : doc.shapes[slot].id };
+    };
+    commitDoc({ ...doc, guides: { circles: g.circles.map(mv), lines: g.lines.map(mv) } });
+  };
+  const toggleGuideHidden = (id: string) => {
+    const g = doc.guides;
+    if (!g) return;
+    const tg = <T extends { id: string; hidden?: boolean }>(it: T): T => (it.id === id ? { ...it, hidden: !it.hidden } : it);
+    commitDoc({ ...doc, guides: { circles: g.circles.map(tg), lines: g.lines.map(tg) } });
+  };
+  const renderGuideRow = (kind: 'circle' | 'line', it: GuideCircle | GuideLine, i: number) => {
+    const slot = guideSlot(it);
+    const on = selectedGuideId === it.id;
+    const label = kind === 'circle' ? `Guide circle ${i + 1} · r ${Math.round((it as GuideCircle).r)}` : `Guide line ${i + 1}`;
+    return (
+      <li key={it.id} className={`flex flex-wrap items-center gap-0.5 rounded-md border pl-1 ${on ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'} ${it.hidden ? 'opacity-60' : ''}`}>
+        <button type="button" onClick={(e) => pickGuide(it.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selGuides.includes(it.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
+          {kind === 'circle' ? <GuideCircleIcon className="w-4 h-4 shrink-0 text-neutral-500" /> : <GuideLineIcon className="w-4 h-4 shrink-0 text-neutral-500" />}
+          <span className={`truncate ${it.hidden ? 'line-through' : ''}`}>{label}</span>
+        </button>
+        <button type="button" onClick={() => moveGuideRow(it.id, 1)} disabled={slot >= doc.shapes.length - 1} aria-label={`Move ${label} up`} title="Move up" className="t-press inline-flex items-center justify-center min-w-[40px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 disabled:pointer-events-none">
+          <ArrowUpIcon className="w-3.5 h-3.5" />
+        </button>
+        <button type="button" onClick={() => moveGuideRow(it.id, -1)} disabled={slot <= -1} aria-label={`Move ${label} down`} title="Move down" className="t-press inline-flex items-center justify-center min-w-[40px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 disabled:pointer-events-none">
+          <ArrowDownIcon className="w-3.5 h-3.5" />
+        </button>
+        <button type="button" onClick={() => toggleGuideHidden(it.id)} aria-pressed={Boolean(it.hidden)} aria-label={it.hidden ? `Show ${label}` : `Hide ${label}`} title={it.hidden ? 'Show' : 'Hide'} className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100">
+          {it.hidden ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
+        </button>
+        <button type="button" onClick={() => deleteGuide(it.id)} aria-label={`Delete ${label}`} className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100">
+          <TrashIcon className="w-4 h-4" />
+        </button>
+        {on && <div className="basis-full px-1 pb-2 pr-2">{renderGuideEditor(it.id)}</div>}
+      </li>
+    );
+  };
+  /** Everything that sits in the stack at a given slot: guides first, then fills. */
+  const stackItemsAt = (pred: (slot: number) => boolean) => [
+    ...(doc.guides?.circles ?? []).map((c, i) => ({ c, i })).filter(({ c }) => pred(guideSlot(c))).map(({ c, i }) => renderGuideRow('circle', c, i)),
+    ...(doc.guides?.lines ?? []).map((l, i) => ({ l, i })).filter(({ l }) => pred(guideSlot(l))).map(({ l, i }) => renderGuideRow('line', l, i)),
+    ...(doc.fills ?? []).filter((f) => pred(fillSlot(f))).map(renderFillRow),
+  ];
   const moveFill = (id: string, dir: 1 | -1) => {
     const n = doc.shapes.length;
     commitDoc({
@@ -1726,7 +1862,7 @@ export function LogoStudioView({
   /** Moving a guide: snaps to guide points and grid points only when they are close, otherwise it follows the pointer freely. */
   const snapMove = (guides: LogoGuides | undefined, x: number, y: number, alt: boolean): [number, number] => {
     if (alt) return [round1(x), round1(y)];
-    const gp = snapToGuides(x, y, guides, 12);
+    const gp = snapToGuides(x, y, guides, 12 * viewU);
     if (gp) return gp;
     const [gx, gy] = snapToGrid(x, y, doc.grid, doc.gridSteps);
     return Math.hypot(gx - x, gy - y) <= 12 ? [gx, gy] : [round1(x), round1(y)];
@@ -1736,9 +1872,11 @@ export function LogoStudioView({
    * Picks a guide under the pointer. Circles: drag the outline or the centre to MOVE, drag one of the four square handles of a
    * selected circle to RESIZE. Lines: drag an end point to move it, the line itself to move the whole line.
    */
-  const hitGuide = (rawX: number, rawY: number, k = 1, group: string[] = []): { id: string; gesture: GuideGesture } | null => {
+  const hitGuide = (rawX: number, rawY: number, kIn = 1, group: string[] = []): { id: string; gesture: GuideGesture } | null => {
+    const k = kIn * viewU;
     const g = doc.guides;
     if (!g) return null;
+    const vis = { circles: g.circles.filter((c) => !c.hidden), lines: g.lines.filter((l) => !l.hidden) };
     const edit = (apply: (x: number, y: number, m: { alt: boolean; shift: boolean }) => LogoGuides): GuideGesture => ({ type: 'edit', doc, snapshot: doc, moved: false, apply });
     const others = (id: string): LogoGuides => ({ circles: g.circles.filter((c) => c.id !== id), lines: g.lines.filter((l) => l.id !== id) });
     const moveCircle = (c: GuideCircle) => ({
@@ -1755,7 +1893,7 @@ export function LogoStudioView({
     });
 
     // 1. the four square handles of a selected circle resize it
-    for (const c of g.circles) {
+    for (const c of vis.circles) {
       if (!selGuides.includes(c.id)) continue;
       for (const [hx, hy] of [[c.cx + c.r, c.cy], [c.cx - c.r, c.cy], [c.cx, c.cy - c.r], [c.cx, c.cy + c.r]]) {
         if (Math.hypot(rawX - hx, rawY - hy) < 16 * k) {
@@ -1767,9 +1905,9 @@ export function LogoStudioView({
       }
     }
     // 2. centres move the circle
-    for (const c of g.circles) if (Math.hypot(rawX - c.cx, rawY - c.cy) < 18 * k) return moveCircle(c);
+    for (const c of vis.circles) if (Math.hypot(rawX - c.cx, rawY - c.cy) < 18 * k) return moveCircle(c);
     // 3. line end points
-    for (const l of g.lines) {
+    for (const l of vis.lines) {
       for (const end of [1, 2] as const) {
         const ex = end === 1 ? l.x1 : l.x2, ey = end === 1 ? l.y1 : l.y2;
         if (Math.hypot(rawX - ex, rawY - ey) < 14 * k) {
@@ -1781,9 +1919,9 @@ export function LogoStudioView({
       }
     }
     // 4. the outline of a circle moves it as well
-    for (const c of g.circles) if (Math.abs(Math.hypot(rawX - c.cx, rawY - c.cy) - c.r) < 12 * k) return moveCircle(c);
+    for (const c of vis.circles) if (Math.abs(Math.hypot(rawX - c.cx, rawY - c.cy) - c.r) < 12 * k) return moveCircle(c);
     // 5. a line moves as a whole
-    for (const l of g.lines) {
+    for (const l of vis.lines) {
       const dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy);
       if (len > 1e-6 && Math.abs((dx * (rawY - l.y1) - dy * (rawX - l.x1)) / len) < 8 * k) {
         return { id: l.id, gesture: edit((x, y) => {
@@ -1830,15 +1968,15 @@ export function LogoStudioView({
   const rulerPosition = (e: ReactPointerEvent<HTMLElement>, axis: 'v' | 'h') => {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0) return null;
-    const raw = axis === 'v' ? ((e.clientX - rect.left) / rect.width) * VIEWBOX_SIZE : ((e.clientY - rect.top) / rect.height) * VIEWBOX_SIZE;
-    const thick = (18 / rect.width) * VIEWBOX_SIZE;
+    const raw = axis === 'v' ? view.x + ((e.clientX - rect.left) / rect.width) * view.w : view.y + ((e.clientY - rect.top) / rect.height) * view.w;
+    const inside = e.clientX > rect.left + 18 && e.clientX < rect.right - 18 && e.clientY > rect.top + 18 && e.clientY < rect.bottom - 18;
     let pos = raw;
     if (!e.altKey) {
       const candidates = [CENTER, VIEWBOX_SIZE * 0.1, VIEWBOX_SIZE * 0.9, ...guideSnapPoints(doc.guides).map((q) => (axis === 'v' ? q[0] : q[1]))];
-      let best = 8;
+      let best = 8 * viewU;
       for (const c of candidates) if (Math.abs(c - raw) < best) { best = Math.abs(c - raw); pos = c; }
     }
-    return { pos: round1(pos), raw, valid: raw > thick && raw < VIEWBOX_SIZE - thick };
+    return { pos: round1(pos), raw, valid: inside && raw > 0 && raw < VIEWBOX_SIZE };
   };
 
   const beginRuler = (e: ReactPointerEvent<HTMLElement>, axis: 'v' | 'h') => {
@@ -2036,7 +2174,7 @@ export function LogoStudioView({
   const beginTraceEdit = (rawX: number, rawY: number, e: ReactPointerEvent<SVGSVGElement>) => {
     if (!traceImage || !traceFrame) return;
     const rect = svgRef.current?.getBoundingClientRect();
-    const unit = rect && rect.width > 0 ? VIEWBOX_SIZE / rect.width : 1; // canvas units per screen pixel
+    const unit = rect && rect.width > 0 ? view.w / rect.width : 1; // canvas units per screen pixel
     const reach = (e.pointerType === 'touch' ? 28 : 18) * unit;
     const corner = traceFrame.corners.find(([cx, cy]) => Math.hypot(rawX - cx, rawY - cy) < reach);
     if (corner) {
@@ -2053,6 +2191,13 @@ export function LogoStudioView({
   };
 
   const handleCanvasPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (e.button === 1 || (e.button === 0 && spaceRef.current)) {
+      // pan: middle mouse button, or Space + drag
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      panRef.current = { cx: e.clientX, cy: e.clientY, vx: view.x, vy: view.y };
+      return;
+    }
     if (e.button !== 0) return;
     const [rawX, rawY] = clientToSvg(e.clientX, e.clientY);
     const [sx, sy] = snapPoint(rawX, rawY, e.altKey);
@@ -2226,6 +2371,15 @@ export function LogoStudioView({
   };
 
   const handleCanvasPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (panRef.current) {
+      const rect = svgRef.current?.getBoundingClientRect();
+      if (rect && rect.width > 0) {
+        const p = panRef.current;
+        const k = view.w / rect.width;
+        setView((v) => ({ ...v, x: clamp(p.vx - (e.clientX - p.cx) * k, 0, VIEWBOX_SIZE - v.w), y: clamp(p.vy - (e.clientY - p.cy) * k, 0, VIEWBOX_SIZE - v.w) }));
+      }
+      return;
+    }
     const [rawX, rawY] = clientToSvg(e.clientX, e.clientY);
     const snapped = snapPoint(rawX, rawY, e.altKey);
 
@@ -2368,6 +2522,12 @@ export function LogoStudioView({
   const handleCanvasPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+
+    if (panRef.current) {
+      panRef.current = null;
+      setSpaceHeld(spaceRef.current);
+      return;
     }
 
     if (guideGesture.current) {
@@ -3003,7 +3163,7 @@ export function LogoStudioView({
           <div className="relative mx-auto w-full max-w-[68svh] lg:max-w-none" style={canvasSide ? { width: canvasSide, height: canvasSide } : undefined}>
           <svg
             ref={svgRef}
-            viewBox={`0 0 ${VIEWBOX_SIZE} ${VIEWBOX_SIZE}`}
+            viewBox={`${view.x} ${view.y} ${view.w} ${view.w}`}
             onPointerDown={handleCanvasPointerDown}
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerUp}
@@ -3012,8 +3172,8 @@ export function LogoStudioView({
               setPenHover(null);
             }}
             onDoubleClick={handleCanvasDoubleClick}
-            className={`block aspect-square w-full max-h-[58svh] sm:max-h-[calc(100svh-170px)] min-h-[280px] sm:min-h-[420px] lg:max-h-none lg:min-h-0 lg:h-full mx-auto select-none touch-none ${
-              traceEdit ? 'cursor-move' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair'
+            className={`block aspect-square w-full max-h-[58svh] sm:max-h-[calc(100svh-170px)] min-h-[280px] sm:min-h-[420px] lg:max-h-none lg:min-h-0 lg:h-full mx-auto select-none touch-none [&_*]:[vector-effect:non-scaling-stroke] ${
+              spaceHeld || panRef.current ? 'cursor-grab' : traceEdit ? 'cursor-move' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair'
             }`}
             role="application"
             aria-label="Interactive magnetic grid logo canvas"
@@ -3036,9 +3196,9 @@ export function LogoStudioView({
               <g className="pointer-events-none" aria-label="Trace image frame">
                 <polygon points={traceFrame.corners.map(([cx, cy]) => `${cx},${cy}`).join(' ')} fill="rgba(37,99,235,0.05)" stroke="#2563eb" strokeWidth={2.5} strokeDasharray="10 6" vectorEffect="non-scaling-stroke" />
                 {traceFrame.corners.map(([cx, cy], i) => (
-                  <rect key={i} x={cx - 11} y={cy - 11} width={22} height={22} fill="#ffffff" stroke="#2563eb" strokeWidth={3} />
+                  <rect key={i} x={cx - 11 * viewU} y={cy - 11 * viewU} width={22 * viewU} height={22 * viewU} fill="#ffffff" stroke="#2563eb" strokeWidth={3} />
                 ))}
-                <circle cx={traceImage.x} cy={traceImage.y} r={6} fill="#2563eb" />
+                <circle cx={traceImage.x} cy={traceImage.y} r={6 * viewU} fill="#2563eb" />
               </g>
             )}
 
@@ -3145,29 +3305,29 @@ export function LogoStudioView({
             {/* Layer 3b: Construction guides, pen hover and drafts */}
             {doc.guides && (showGuides || tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen' || selGuides.length > 0) && (
               <g className="pointer-events-none" aria-hidden="true">
-                {doc.guides.circles.map((c) => {
+                {doc.guides.circles.filter((c) => !c.hidden).map((c) => {
                   const on = selGuides.includes(c.id);
                   return (
                     <g key={c.id}>
                       <circle cx={c.cx} cy={c.cy} r={c.r} fill="none" stroke={on ? '#ea580c' : '#2563eb'} strokeOpacity={0.85} strokeWidth={on ? 3 : 1.75} />
-                      <circle cx={c.cx} cy={c.cy} r={on ? 9 : 4} fill={on ? '#ea580c' : '#2563eb'} />
+                      <circle cx={c.cx} cy={c.cy} r={(on ? 9 : 4) * viewU} fill={on ? '#ea580c' : '#2563eb'} />
                       {on &&
                         ([[c.cx + c.r, c.cy], [c.cx - c.r, c.cy], [c.cx, c.cy - c.r], [c.cx, c.cy + c.r]] as const).map(([hx, hy], hi) => (
-                          <rect key={hi} x={hx - 8} y={hy - 8} width={16} height={16} fill="#fff" stroke="#ea580c" strokeWidth={2.5} />
+                          <rect key={hi} x={hx - 8 * viewU} y={hy - 8 * viewU} width={16 * viewU} height={16 * viewU} fill="#fff" stroke="#ea580c" strokeWidth={2.5} />
                         ))}
-                      {!on && tool === 'guide-circle' && <rect x={c.cx + c.r - 5} y={c.cy - 5} width={10} height={10} fill="#fff" stroke="#2563eb" strokeWidth={2} />}
+                      {!on && tool === 'guide-circle' && <rect x={c.cx + c.r - 5 * viewU} y={c.cy - 5 * viewU} width={10 * viewU} height={10 * viewU} fill="#fff" stroke="#2563eb" strokeWidth={2} />}
                     </g>
                   );
                 })}
-                {doc.guides.lines.map((l) => {
+                {doc.guides.lines.filter((l) => !l.hidden).map((l) => {
                   const on = selGuides.includes(l.id);
                   const dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy) || 1;
                   const ux = dx / len, uy = dy / len;
                   return (
                     <g key={l.id}>
                       <line x1={l.x1 - ux * 3000} y1={l.y1 - uy * 3000} x2={l.x1 + ux * 3000} y2={l.y1 + uy * 3000} stroke={on ? '#ea580c' : '#2563eb'} strokeOpacity={0.85} strokeWidth={on ? 3 : 1.75} />
-                      <circle cx={l.x1} cy={l.y1} r={on ? 10 : 4.5} fill="#fff" stroke={on ? '#ea580c' : '#2563eb'} strokeWidth={on ? 3 : 2} />
-                      <circle cx={l.x2} cy={l.y2} r={on ? 10 : 4.5} fill="#fff" stroke={on ? '#ea580c' : '#2563eb'} strokeWidth={on ? 3 : 2} />
+                      <circle cx={l.x1} cy={l.y1} r={(on ? 10 : 4.5) * viewU} fill="#fff" stroke={on ? '#ea580c' : '#2563eb'} strokeWidth={on ? 3 : 2} />
+                      <circle cx={l.x2} cy={l.y2} r={(on ? 10 : 4.5) * viewU} fill="#fff" stroke={on ? '#ea580c' : '#2563eb'} strokeWidth={on ? 3 : 2} />
                     </g>
                   );
                 })}
@@ -3487,8 +3647,8 @@ export function LogoStudioView({
             {/* Magnetic Hover Snap Cursor */}
             {tool !== 'select' && hoverSnap && (
               <g className="pointer-events-none">
-                <circle cx={hoverSnap[0]} cy={hoverSnap[1]} r={9} fill="#ffffff" stroke="#a13114" strokeWidth={3} />
-                <circle cx={hoverSnap[0]} cy={hoverSnap[1]} r={3} fill="#a13114" />
+                <circle cx={hoverSnap[0]} cy={hoverSnap[1]} r={9 * viewU} fill="#ffffff" stroke="#a13114" strokeWidth={3} />
+                <circle cx={hoverSnap[0]} cy={hoverSnap[1]} r={3 * viewU} fill="#a13114" />
               </g>
             )}
           </svg>
@@ -3530,10 +3690,16 @@ export function LogoStudioView({
             </button>
           )}
           {traceEdit && (
-            <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 mx-auto max-w-xl rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
+            <div className="pointer-events-none absolute inset-x-3 bottom-16 z-20 mx-auto max-w-xl rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
               Trace mode: drag the image to move it, drag a corner handle to scale it. Esc or Done leaves the mode.
             </div>
           )}
+          {/* Zoom controls: scroll to zoom at the cursor, Space or middle mouse to pan */}
+          <div className="absolute right-6 bottom-16 lg:bottom-3 z-30 inline-flex items-center gap-0.5 p-1 rounded-full bg-surface/95 backdrop-blur-sm border border-neutral-200 shadow-elevation-3" role="group" aria-label="Zoom">
+            <button type="button" onClick={() => zoomStep(1 / 1.4)} disabled={view.w >= VIEWBOX_SIZE - 0.5} aria-label="Zoom out" title="Zoom out (Ctrl+-)" className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full text-neutral-700 hover:bg-neutral-100 disabled:opacity-35 disabled:pointer-events-none text-base leading-none">&minus;</button>
+            <button type="button" onClick={fitView} aria-label="Fit canvas" title="Fit (Ctrl+0) · scroll = zoom, Space + drag = pan" className="t-press min-w-[56px] min-h-[44px] rounded-full text-xs font-medium tabular-nums text-neutral-800 hover:bg-neutral-100">{Math.round((VIEWBOX_SIZE / view.w) * 100)}%</button>
+            <button type="button" onClick={() => zoomStep(1.4)} disabled={view.w <= VIEWBOX_SIZE / 16 + 0.5} aria-label="Zoom in" title="Zoom in (Ctrl+=)" className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full text-neutral-700 hover:bg-neutral-100 disabled:opacity-35 disabled:pointer-events-none text-base leading-none">+</button>
+          </div>
           {tool === 'pen' && (
             <div className="absolute left-6 top-6 lg:left-[4.75rem] lg:top-3 inline-flex p-1 rounded-md bg-surface/95 border border-neutral-200 shadow-elevation-2 gap-1" role="group" aria-label="Pen mode">
               {(['fill', 'erase'] as const).map((m) => (
@@ -3552,7 +3718,7 @@ export function LogoStudioView({
             </div>
           )}
           {!traceEdit && (tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (
-            <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 mx-auto max-w-xl rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
+            <div className="pointer-events-none absolute inset-x-3 bottom-16 z-20 mx-auto max-w-xl rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
               {tool === 'guide-circle' && 'Guide circle: drag from one corner to the opposite one (any direction; Alt = from the centre). Snaps to centres, intersections and tangents. Drag a circle to move it; select it, then drag a square handle to resize. Delete removes the selected guide.'}
               {tool === 'guide-line' && 'Guide line: drag from one point to another (Shift = 15° steps). Drag an end point or the line to edit.'}
               {tool === 'pen' &&
@@ -4577,38 +4743,11 @@ export function LogoStudioView({
                   </p>
                 ) : (
                   <ul className="space-y-1.5" aria-label="Logo layers from top to bottom">
-                      {(doc.guides?.circles ?? []).map((c, i) => (
-                        <li key={c.id} className={`flex flex-wrap items-center gap-1 rounded-md border pl-1 ${selectedGuideId === c.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
-                          <button type="button" onClick={(e) => pickGuide(c.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selGuides.includes(c.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
-                            <GuideCircleIcon className="w-4 h-4 shrink-0 text-neutral-500" />
-                            <span className="truncate">Guide circle {i + 1} · r {Math.round(c.r)}</span>
-                          </button>
-                          <button type="button" onClick={() => deleteGuide(c.id)} aria-label={`Delete guide circle ${i + 1}`} className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100">
-                            <TrashIcon className="w-4 h-4" />
-                          </button>
-                          {selectedGuideId === c.id && <div className="basis-full px-1 pb-2 pr-2">{renderGuideEditor(c.id)}</div>}
-                        </li>
-                      ))}
-                      {(doc.guides?.lines ?? []).map((l, i) => (
-                        <li key={l.id} className={`flex flex-wrap items-center gap-1 rounded-md border pl-1 ${selectedGuideId === l.id ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
-                          <button type="button" onClick={(e) => pickGuide(l.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selGuides.includes(l.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
-                            <GuideLineIcon className="w-4 h-4 shrink-0 text-neutral-500" />
-                            <span className="truncate">Guide line {i + 1}</span>
-                          </button>
-                          <button type="button" onClick={() => deleteGuide(l.id)} aria-label={`Delete guide line ${i + 1}`} className="t-press inline-flex items-center justify-center min-w-[48px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100">
-                            <TrashIcon className="w-4 h-4" />
-                          </button>
-                          {selectedGuideId === l.id && <div className="basis-full px-1 pb-2 pr-2">{renderGuideEditor(l.id)}</div>}
-                        </li>
-                      ))}
                     {layerEntries.map((entry) => {
                       const lo = entry.type === 'group' ? entry.minIndex : entry.index;
                       const hi = entry.type === 'group' ? entry.maxIndex : entry.index;
-                      const aboveHere = (doc.fills ?? []).filter((f) => {
-                        const sl = fillSlot(f);
-                        // a fill sits right above the entry that contains the layer it is stacked on
-                        return sl >= lo && sl <= hi;
-                      });
+                      // guides and fills sit right above the entry that contains the layer they are stacked on
+                      const aboveHere = stackItemsAt((sl) => sl >= lo && sl <= hi);
                       const node = ((): ReactNode => {
                       if (entry.type === 'group') {
                         const isCollapsed = Boolean(collapsedGroups[entry.groupId]);
@@ -4901,12 +5040,12 @@ export function LogoStudioView({
                       })();
                       return (
                         <Fragment key={entry.type === 'group' ? `g-${entry.groupId}` : `s-${entry.shape.id}`}>
-                          {aboveHere.map(renderFillRow)}
+                          {aboveHere}
                           {node}
                         </Fragment>
                       );
                     })}
-                    {(doc.fills ?? []).filter((f) => fillSlot(f) < 0 || doc.shapes.length === 0).map(renderFillRow)}
+                    {stackItemsAt((sl) => sl < 0 || doc.shapes.length === 0)}
                   </ul>
                 )}
               </div>
