@@ -42,7 +42,9 @@ import {
   groupItems,
   mirrorCopySelection,
   moveItems,
+  scaleSelection,
   selCount,
+  selectionBox,
   ungroupItems,
 } from '../lib/logoSelection';
 import {
@@ -198,6 +200,15 @@ type DragInteraction =
       startSvgY: number;
       originX: number;
       originY: number;
+    }
+  | {
+      type: 'scale-selection';
+      ax: number;
+      ay: number;
+      startDist: number;
+      snapshotDoc: LogoDoc;
+      sel: Sel;
+      moved: boolean;
     }
   | {
       type: 'scale-trace';
@@ -2550,6 +2561,13 @@ export function LogoStudioView({
       setHoverSnap(null);
     }
 
+    if (dragRef.current?.type === 'scale-selection') {
+      const d = dragRef.current;
+      const f = clamp(Math.hypot(rawX - d.ax, rawY - d.ay) / d.startDist, 0.05, 20);
+      d.moved = true;
+      setLiveDoc(scaleSelection(d.snapshotDoc, d.sel, d.ax, d.ay, Math.round(f * 1000) / 1000));
+      return;
+    }
     if (dragRef.current?.type === 'scale-trace') {
       const d = dragRef.current;
       const next = clamp((d.originScale * Math.hypot(rawX - d.cx, rawY - d.cy)) / d.startDist, 0.05, 6);
@@ -2789,7 +2807,7 @@ export function LogoStudioView({
       return;
     }
 
-    if (drag && (drag.type === 'move-shape' || drag.type === 'resize-shape') && drag.moved) {
+    if (drag && (drag.type === 'move-shape' || drag.type === 'resize-shape' || drag.type === 'scale-selection') && drag.moved) {
       commitFromSnapshot(drag.snapshotDoc, doc);
     }
   };
@@ -3680,21 +3698,6 @@ export function LogoStudioView({
               })}
             </g>
 
-            {/* Combined Multi-Selection Bounding Box */}
-            {tool === 'select' && selectedShapes.length >= 2 && multiSelectionBounds && (
-              <rect
-                x={multiSelectionBounds.minX}
-                y={multiSelectionBounds.minY}
-                width={multiSelectionBounds.w}
-                height={multiSelectionBounds.h}
-                fill="none"
-                stroke="#a13114"
-                strokeWidth={2}
-                strokeDasharray="8 6"
-                className="pointer-events-none"
-              />
-            )}
-
             {/* Single-Selection Bounding Box & 4 Corner Resize Handles */}
             {tool === 'select' && selectedShape && selectedShape.visible !== false && selectedBounds && (
               <g>
@@ -3829,6 +3832,45 @@ export function LogoStudioView({
                 ))}
               </g>
             )}
+
+            {/* Combined selection frame (shapes + guides + fills): drag a corner to scale everything proportionally (Alt = from the centre) */}
+            {tool === 'select' && !traceEdit && selCount(arrangeSel()) >= 2 && (() => {
+              const box = selectionBox(doc, arrangeSel());
+              if (!box) return null;
+              const hs = 7 * viewU;
+              const corners: [number, number, number, number, string][] = [
+                [box.minX, box.minY, box.maxX, box.maxY, 'cursor-nwse-resize'],
+                [box.maxX, box.minY, box.minX, box.maxY, 'cursor-nesw-resize'],
+                [box.maxX, box.maxY, box.minX, box.minY, 'cursor-nwse-resize'],
+                [box.minX, box.maxY, box.maxX, box.minY, 'cursor-nesw-resize'],
+              ];
+              return (
+                <g>
+                  <rect x={box.minX} y={box.minY} width={box.maxX - box.minX} height={box.maxY - box.minY} fill="none" stroke="#a13114" strokeWidth={2} strokeDasharray="8 6" className="pointer-events-none" />
+                  {corners.map(([hx, hy, ox, oy, cur], i) => (
+                    <rect
+                      key={i}
+                      x={hx - hs}
+                      y={hy - hs}
+                      width={hs * 2}
+                      height={hs * 2}
+                      fill="#ffffff"
+                      stroke="#a13114"
+                      strokeWidth={2.5}
+                      className={cur}
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        e.stopPropagation();
+                        svgRef.current?.setPointerCapture(e.pointerId);
+                        const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
+                        const ax = e.altKey ? cx : ox, ay = e.altKey ? cy : oy;
+                        dragRef.current = { type: 'scale-selection', ax, ay, startDist: Math.max(10, Math.hypot(hx - ax, hy - ay)), snapshotDoc: cloneDoc(doc), sel: arrangeSel(), moved: false };
+                      }}
+                    />
+                  ))}
+                </g>
+              );
+            })()}
 
             {/* Magnetic Hover Snap Cursor */}
             {tool !== 'select' && hoverSnap && (

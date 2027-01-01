@@ -176,6 +176,40 @@ export function centerOnCanvas(doc: LogoDoc, sel: Sel | null, logoBox?: Box | nu
   return moveItems(doc, new Map(items.map((i) => [i.id, [dx, dy] as [number, number]])));
 }
 
+/** Scales shapes, guides and their fills proportionally around (ax, ay). */
+export function scaleSelection(doc: LogoDoc, sel: Sel, ax: number, ay: number, f: number): LogoDoc {
+  const sx = (x: number) => r1(ax + (x - ax) * f);
+  const sy = (y: number) => r1(ay + (y - ay) * f);
+  const gset = new Set(sel.guides);
+  return {
+    ...doc,
+    shapes: doc.shapes.map((s) => {
+      if (!sel.shapes.includes(s.id)) return s;
+      return {
+        ...s,
+        x: sx(s.x),
+        y: sy(s.y),
+        w: r1(s.w * f),
+        h: r1(s.h * f),
+        ...(s.radius !== undefined ? { radius: r1(s.radius * f) } : {}),
+        ...(s.strokeWidth !== undefined ? { strokeWidth: r1(s.strokeWidth * f) } : {}),
+        ...(s.points ? { points: s.points.map(([px, py]): [number, number] => [sx(px), sy(py)]) } : {}),
+      };
+    }),
+    ...(doc.guides
+      ? {
+          guides: {
+            circles: doc.guides.circles.map((c) => (gset.has(c.id) ? { ...c, cx: sx(c.cx), cy: sy(c.cy), r: Math.max(1, r1(c.r * f)) } : c)),
+            lines: doc.guides.lines.map((l) => (gset.has(l.id) ? { ...l, x1: sx(l.x1), y1: sy(l.y1), x2: sx(l.x2), y2: sy(l.y2) } : l)),
+          },
+        }
+      : {}),
+    ...(doc.fills
+      ? { fills: doc.fills.map((fl) => (fl.cond.some((c) => gset.has(c.id)) ? { ...fl, seed: [sx(fl.seed[0]), sy(fl.seed[1])] as [number, number] } : fl)) }
+      : {}),
+  };
+}
+
 /** Fills whose every guide is part of the selection: they are transformed together with their guides. */
 function ownedFills(doc: LogoDoc, sel: Sel): LogoFill[] {
   const g = new Set(sel.guides);
