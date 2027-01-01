@@ -322,10 +322,12 @@ function cloneDoc(doc: LogoDoc): LogoDoc {
   };
 }
 
-type ArrangeIcon = 'left' | 'centerH' | 'right' | 'top' | 'middleV' | 'bottom' | 'distH' | 'distV' | 'center' | 'flipH' | 'flipV' | 'mirrorH' | 'mirrorV' | 'group' | 'ungroup';
+type ArrangeIcon = 'grow' | 'shrink' | 'left' | 'centerH' | 'right' | 'top' | 'middleV' | 'bottom' | 'distH' | 'distV' | 'center' | 'flipH' | 'flipV' | 'mirrorH' | 'mirrorV' | 'group' | 'ungroup';
 function ArrangeGlyph({ name }: { name: ArrangeIcon }) {
   const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
   const paths: Record<ArrangeIcon, JSX.Element> = {
+    grow: <><rect x="3" y="11" width="10" height="10" /><path d="M14 10l7-7M15 3h6v6" /></>,
+    shrink: <><rect x="3" y="3" width="12" height="12" /><path d="M21 21l-6-6M15 20v-5h5" /></>,
     left: <><path d="M4 3v18" /><rect x="7" y="6" width="13" height="4" /><rect x="7" y="14" width="8" height="4" /></>,
     centerH: <><path d="M12 3v18" /><rect x="5" y="6" width="14" height="4" /><rect x="8" y="14" width="8" height="4" /></>,
     right: <><path d="M20 3v18" /><rect x="4" y="6" width="13" height="4" /><rect x="9" y="14" width="8" height="4" /></>,
@@ -1328,8 +1330,8 @@ export function LogoStudioView({
       if (mod && key === 'a') {
         e.preventDefault();
         const allIds = doc.shapes.filter((s) => s.visible !== false).map((s) => s.id);
-        const same = allIds.length === selectedIds.length && allIds.every((id) => selectedIds.includes(id));
-        if (allIds.length > 0 && !same) keepGuidesRef.current = true;
+        if (allIds.length > 0) keepGuidesRef.current = true; // a new array always re-runs the selection effect, which would otherwise drop the guides
+        selectTool('select');
         setSelectedIds(allIds);
         setSelGuides([...(doc.guides?.circles ?? []).map((c) => c.id), ...(doc.guides?.lines ?? []).map((l) => l.id)]);
         setSelFills((doc.fills ?? []).map((f) => f.id));
@@ -1507,7 +1509,7 @@ export function LogoStudioView({
         pasteFallbackTimerRef.current = null;
       }
     };
-  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selGuides, selFills, traceEdit, togglePanel, fitView, zoomStep]);
+  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selGuides, selFills, traceEdit, togglePanel, fitView, zoomStep, doc.guides, doc.fills, groupSelected, ungroupSelected]);
 
   // Pointer coordinate mapping
   const clientToSvg = useCallback((clientX: number, clientY: number): [number, number] => {
@@ -1718,6 +1720,11 @@ export function LogoStudioView({
   const alignSel = (mode: AlignMode) => applyArrange(alignSelection(doc, arrangeSel(), mode));
   const distributeSel = (axis: 'h' | 'v') => applyArrange(distributeSelection(doc, arrangeSel(), axis));
   const centerSel = () => applyArrange(centerOnCanvas(doc, selCount(arrangeSel()) > 0 ? arrangeSel() : null, compiled.bounds));
+  const scaleSelBy = (f: number) => {
+    const box = selectionBox(doc, arrangeSel());
+    if (!box) return;
+    applyArrange(scaleSelection(doc, arrangeSel(), (box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2, f));
+  };
   const flipSel = (axis: 'x' | 'y') => {
     if (selCount(arrangeSel()) === 0) commitDoc(flipLogoDoc(doc, axis));
     else applyArrange(flipSelection(doc, arrangeSel(), axis));
@@ -1861,7 +1868,8 @@ export function LogoStudioView({
         : '';
   const renderGuideRow = (kind: 'circle' | 'line', it: GuideCircle | GuideLine, i: number) => {
     const slot = guideSlot(it);
-    const on = selectedGuideId === it.id;
+    const on = selGuides.includes(it.id);
+    const editing = selectedGuideId === it.id;
     const label = kind === 'circle' ? `Guide circle ${i + 1} · r ${Math.round((it as GuideCircle).r)}` : `Guide line ${i + 1}`;
     return (
       <li key={it.id} {...rowDnd([it.id])} className={`flex flex-wrap items-center gap-0.5 rounded-md border pl-1 ${on ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'} ${it.hidden ? 'opacity-60' : ''}${dropClass([it.id])}`}>
@@ -1882,7 +1890,7 @@ export function LogoStudioView({
         <button type="button" onClick={() => deleteGuide(it.id)} aria-label={`Delete ${label}`} className="t-press inline-flex items-center justify-center min-w-[44px] min-h-[48px] rounded-md text-neutral-600 hover:bg-neutral-100">
           <TrashIcon className="w-4 h-4" />
         </button>
-        {on && <div className="basis-full px-1 pb-2 pr-2">{renderGuideEditor(it.id)}</div>}
+        {editing && <div className="basis-full px-1 pb-2 pr-2">{renderGuideEditor(it.id)}</div>}
       </li>
     );
   };
@@ -3837,12 +3845,15 @@ export function LogoStudioView({
             {tool === 'select' && !traceEdit && selCount(arrangeSel()) >= 2 && (() => {
               const box = selectionBox(doc, arrangeSel());
               if (!box) return null;
-              const hs = 7 * viewU;
+              const hs = 10 * viewU;
+              // the grips stay inside the canvas even when the selection (e.g. a big guide circle) reaches beyond it
+              const edge = hs + 26 * viewU; // keeps the grips clear of the rulers that cover the outer 16px of the canvas
+              const inside = (v: number) => clamp(v, edge, VIEWBOX_SIZE - edge);
               const corners: [number, number, number, number, string][] = [
-                [box.minX, box.minY, box.maxX, box.maxY, 'cursor-nwse-resize'],
-                [box.maxX, box.minY, box.minX, box.maxY, 'cursor-nesw-resize'],
-                [box.maxX, box.maxY, box.minX, box.minY, 'cursor-nwse-resize'],
-                [box.minX, box.maxY, box.maxX, box.minY, 'cursor-nesw-resize'],
+                [inside(box.minX), inside(box.minY), box.maxX, box.maxY, 'cursor-nwse-resize'],
+                [inside(box.maxX), inside(box.minY), box.minX, box.maxY, 'cursor-nesw-resize'],
+                [inside(box.maxX), inside(box.maxY), box.minX, box.minY, 'cursor-nwse-resize'],
+                [inside(box.minX), inside(box.maxY), box.maxX, box.minY, 'cursor-nesw-resize'],
               ];
               return (
                 <g>
@@ -3946,6 +3957,8 @@ export function LogoStudioView({
                 <button type="button" onClick={() => distributeSel('h')} disabled={movable < 3} title="Distribute horizontally (3+ items)" aria-label="Distribute horizontally" className={btn}><ArrangeGlyph name="distH" /></button>
                 <button type="button" onClick={() => distributeSel('v')} disabled={movable < 3} title="Distribute vertically (3+ items)" aria-label="Distribute vertically" className={btn}><ArrangeGlyph name="distV" /></button>
                 <button type="button" onClick={centerSel} disabled={movable === 0} title="Centre on canvas" aria-label="Centre on canvas" className={btn}><ArrangeGlyph name="center" /></button>
+                <button type="button" onClick={() => scaleSelBy(1 / 1.1)} disabled={movable === 0} title="Scale the selection down 10% (proportional, around its centre)" aria-label="Scale down" className={btn}><ArrangeGlyph name="shrink" /></button>
+                <button type="button" onClick={() => scaleSelBy(1.1)} disabled={movable === 0} title="Scale the selection up 10% (proportional, around its centre)" aria-label="Scale up" className={btn}><ArrangeGlyph name="grow" /></button>
                 {sep}
                 <button type="button" onClick={() => flipSel('x')} title="Flip left-right" aria-label="Flip horizontally" className={btn}><ArrangeGlyph name="flipH" /></button>
                 <button type="button" onClick={() => flipSel('y')} title="Flip top-bottom" aria-label="Flip vertically" className={btn}><ArrangeGlyph name="flipV" /></button>
