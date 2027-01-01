@@ -8,21 +8,27 @@ import {
   FX_PRESETS,
   FX_SIZES,
   FX_TEXTURES,
+  FxLogo,
   FxSpec,
   FxStop,
+  applyBrand,
   buildCss,
   buildHtml,
   buildReact,
   buildSvg,
+  contrast,
   isHex,
   normalizeSpec,
   randomSpec,
+  minContrastOnGradient,
   renderPng,
+  resolveLogoColor,
   svgDataUri,
 } from '../lib/effects';
 import { CheckIcon, CopyIcon, TrashIcon } from './Icons';
 
 const FX_KEY = 'brandhub_fx_v1';
+const FX_BRAND_KEY = 'brandhub_fx_brand_v1';
 
 function loadSpec(): FxSpec {
   try {
@@ -135,8 +141,20 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
 
 type CodeTab = 'css' | 'html' | 'react' | 'svg';
 
-export function EffectsStudio({ colors, brandName }: { colors: BrandColors; brandName: string }) {
+/** Speed slider: 0 = slowest (60 s loop) .. 100 = fastest (2 s loop), exponential so the middle feels like the middle. */
+const speedToSlider = (dur: number) => Math.round((100 * Math.log(dur / 60)) / Math.log(2 / 60));
+const sliderToSpeed = (v: number) => Math.round(60 * Math.pow(2 / 60, v / 100) * 10) / 10;
+
+export function EffectsStudio({ colors, brandName, logo }: { colors: BrandColors; brandName: string; logo: FxLogo | null }) {
   const [spec, setSpec] = useState<FxSpec>(loadSpec);
+  // with "Brand colours" on, the gradient is always built from the colours of the kit (and follows them when they change)
+  const [brand, setBrand] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(FX_BRAND_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
   const [playing, setPlaying] = useState(true);
   const [codeTab, setCodeTab] = useState<CodeTab>('css');
   const [copied, setCopied] = useState(false);
@@ -145,6 +163,20 @@ export function EffectsStudio({ colors, brandName }: { colors: BrandColors; bran
   const copyTimer = useRef<number | null>(null);
 
   const patch = (p: Partial<FxSpec>) => setSpec((s) => normalizeSpec({ ...s, ...p }));
+  const logoWithBrand = useMemo<FxLogo | null>(() => (logo ? { ...logo, candidates: [colors.surface, colors.ink] } : null), [logo, colors.surface, colors.ink]);
+  const brandPalette = useMemo(() => ({ primary: colors.primary, accent: colors.accent, surface: colors.surface, ink: colors.ink }), [colors.primary, colors.accent, colors.surface, colors.ink]);
+  const setBrandOn = (on: boolean) => {
+    setBrand(on);
+    try {
+      window.localStorage.setItem(FX_BRAND_KEY, on ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  };
+  useEffect(() => {
+    if (brand) setSpec((s) => applyBrand(s, brandPalette));
+  }, [brand, brandPalette]);
+  const withBrand = (sp: FxSpec) => (brand ? applyBrand(sp, brandPalette) : sp);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -157,14 +189,14 @@ export function EffectsStudio({ colors, brandName }: { colors: BrandColors; bran
     return () => window.clearTimeout(t);
   }, [spec]);
 
-  const previewSrc = useMemo(() => svgDataUri(buildSvg(spec, { animated: playing, outWidth: 960 })), [spec, playing]);
+  const previewSrc = useMemo(() => svgDataUri(buildSvg(spec, { animated: playing, outWidth: 960, logo: logoWithBrand })), [spec, playing, logoWithBrand]);
 
   const code = useMemo(() => {
-    if (codeTab === 'css') return buildCss(spec);
-    if (codeTab === 'html') return buildHtml(spec);
-    if (codeTab === 'react') return buildReact(spec);
-    return buildSvg(spec, { animated: true });
-  }, [spec, codeTab]);
+    if (codeTab === 'css') return buildCss(spec, '.fx-bg', logoWithBrand);
+    if (codeTab === 'html') return buildHtml(spec, logoWithBrand);
+    if (codeTab === 'react') return buildReact(spec, logoWithBrand);
+    return buildSvg(spec, { animated: true, logo: logoWithBrand });
+  }, [spec, codeTab, logoWithBrand]);
 
   const fileBase = slug(`${brandName}-${spec.name}`);
   const codeFile = codeTab === 'css' ? `${fileBase}.css` : codeTab === 'html' ? `${fileBase}.html` : codeTab === 'react' ? 'FxBackground.tsx' : `${fileBase}.svg`;
@@ -194,7 +226,7 @@ export function EffectsStudio({ colors, brandName }: { colors: BrandColors; bran
     setBusy(`png${scale}`);
     setError(null);
     try {
-      const blob = await renderPng(spec, scale);
+      const blob = await renderPng(spec, scale, logoWithBrand);
       downloadBlob(blob, `${fileBase}@${scale}x.png`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'PNG export failed');
@@ -216,22 +248,37 @@ export function EffectsStudio({ colors, brandName }: { colors: BrandColors; bran
               <button
                 key={p.name}
                 type="button"
-                onClick={() => setSpec(normalizeSpec({ ...p, width: spec.width, height: spec.height, radius: spec.radius }))}
+                onClick={() => setSpec(withBrand(normalizeSpec({ ...p, width: spec.width, height: spec.height, radius: spec.radius, logo: spec.logo, logoSize: spec.logoSize, logoX: spec.logoX, logoY: spec.logoY, logoColor: spec.logoColor, logoOpacity: spec.logoOpacity, logoShadow: spec.logoShadow })))}
                 title={p.name}
                 aria-label={`Preset ${p.name}`}
                 className="t-press group min-w-0 rounded-md overflow-hidden border border-neutral-200 hover:border-neutral-400 text-left"
               >
-                <img src={svgDataUri(buildSvg({ ...p, width: 320, height: 200 }, { animated: false, outWidth: 120 }))} alt="" className="block w-full aspect-[8/5] object-cover" loading="lazy" />
+                <img src={svgDataUri(buildSvg({ ...withBrand(p), width: 320, height: 200, logo: false }, { animated: false, outWidth: 120 }))} alt="" className="block w-full aspect-[8/5] object-cover" loading="lazy" />
                 <span className="block px-1.5 py-1 text-[11px] font-medium text-neutral-700 truncate">{p.name}</span>
               </button>
             ))}
           </div>
+          <label className="flex items-start gap-2.5 min-h-[44px] text-xs font-medium text-neutral-800 cursor-pointer">
+            <input type="checkbox" checked={brand} onChange={(e) => setBrandOn(e.target.checked)} className="mt-0.5 w-4 h-4 accent-neutral-900" />
+            <span className="min-w-0">
+              Brand colours
+              <span className="block font-normal text-neutral-500">Gradient and texture use the palette of your kit (ink, primary, accent, surface) and follow it when it changes.</span>
+            </span>
+          </label>
+          <div className="flex items-center gap-1.5" aria-label="Brand palette">
+            {[['Ink', colors.ink], ['Primary', colors.primary], ['Accent', colors.accent], ['Surface', colors.surface]].map(([n, c]) => (
+              <span key={n} className="inline-flex items-center gap-1 text-[11px] text-neutral-600">
+                <span className="w-4 h-4 rounded-sm border border-neutral-300" style={{ background: c }} aria-hidden="true" />
+                {n}
+              </span>
+            ))}
+          </div>
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => setSpec((s) => randomSpec(s, [colors.primary, colors.accent, colors.ink, colors.surface]))} className={btn}>
+            <button type="button" onClick={() => setSpec((s) => withBrand(randomSpec(s, brand ? [colors.ink, colors.primary, colors.accent, colors.surface] : undefined)))} className={btn}>
               Surprise me
             </button>
-            <button type="button" onClick={() => patch({ stops: brandStops() })} className={btn} title="Use the colours of this brand kit">
-              Use brand colours
+            <button type="button" onClick={() => patch({ stops: [...spec.stops].reverse().map((st, i, arr) => ({ color: st.color, pos: spec.stops[i].pos })) })} className={btn} title="Reverse the order of the colours">
+              Flip colours
             </button>
           </div>
         </Section>
@@ -244,7 +291,10 @@ export function EffectsStudio({ colors, brandName }: { colors: BrandColors; bran
                 <input
                   type="color"
                   value={st.color}
-                  onChange={(e) => setStop(i, { color: e.target.value })}
+                  onChange={(e) => {
+                    setBrandOn(false);
+                    setStop(i, { color: e.target.value });
+                  }}
                   aria-label={`Colour ${i + 1}`}
                   className="w-12 h-12 p-0.5 rounded-md border border-neutral-300 bg-surface cursor-pointer"
                 />
@@ -255,13 +305,32 @@ export function EffectsStudio({ colors, brandName }: { colors: BrandColors; bran
                       value={st.color}
                       onChange={(e) => {
                         const v = e.target.value.startsWith('#') ? e.target.value : `#${e.target.value}`;
-                        if (isHex(v)) setStop(i, { color: v });
+                        if (isHex(v)) {
+                          setBrandOn(false);
+                          setStop(i, { color: v });
+                        }
                       }}
                       aria-label={`Hex colour ${i + 1}`}
                       spellCheck={false}
                       className="w-24 min-h-[36px] px-2 rounded-md border border-neutral-200 text-xs font-mono"
                     />
                     <span className="text-[11px] tabular-nums text-neutral-500">{Math.round(st.pos)}%</span>
+                  </div>
+                  <div className="flex items-center gap-1 mb-0.5" role="group" aria-label={`Brand colours for colour ${i + 1}`}>
+                    {[['Ink', colors.ink], ['Primary', colors.primary], ['Accent', colors.accent], ['Surface', colors.surface]].map(([n, c]) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => {
+                          setBrandOn(false);
+                          setStop(i, { color: c });
+                        }}
+                        title={`Use ${n}`}
+                        aria-label={`Use ${n} for colour ${i + 1}`}
+                        className="w-6 h-6 rounded-sm border border-neutral-300 hover:scale-110 transition-transform"
+                        style={{ background: c }}
+                      />
+                    ))}
                   </div>
                   <input
                     type="range"
@@ -352,7 +421,17 @@ export function EffectsStudio({ colors, brandName }: { colors: BrandColors; bran
           <Segmented label="Animation" value={spec.anim} options={FX_ANIMS} onChange={(anim) => patch({ anim })} cols="grid-cols-3" />
           {hasAnim && (
             <>
-              <Slider id="fx-speed" label="Loop duration" value={spec.speed} min={2} max={60} unit="s" onChange={(speed) => patch({ speed })} />
+              <div className="min-w-0">
+                <label htmlFor="fx-speed" className="flex items-center justify-between gap-2 text-xs font-medium text-neutral-700">
+                  <span>Speed</span>
+                  <span className="tabular-nums text-neutral-500">{spec.speed}s per loop</span>
+                </label>
+                <input id="fx-speed" type="range" min={0} max={100} value={speedToSlider(spec.speed)} onChange={(e) => patch({ speed: sliderToSpeed(Number(e.target.value)) })} className="w-full min-w-0 min-h-[44px]" />
+                <div className="flex justify-between text-[11px] text-neutral-500 -mt-2">
+                  <span>Slow</span>
+                  <span>Fast</span>
+                </div>
+              </div>
               <label className="inline-flex items-center gap-2.5 min-h-[44px] text-xs font-medium text-neutral-700 cursor-pointer">
                 <input type="checkbox" checked={spec.reverse} onChange={(e) => patch({ reverse: e.target.checked })} className="w-4 h-4 accent-neutral-900" />
                 <span>Reverse direction</span>
@@ -361,6 +440,44 @@ export function EffectsStudio({ colors, brandName }: { colors: BrandColors; bran
             </>
           )}
         </Section>
+
+        {logo && (
+          <Section title="Logo" hint={brandName}>
+            <label className="inline-flex items-center gap-2.5 min-h-[44px] text-xs font-medium text-neutral-700 cursor-pointer">
+              <input type="checkbox" checked={spec.logo} onChange={(e) => patch({ logo: e.target.checked })} className="w-4 h-4 accent-neutral-900" />
+              <span>Place the brand logo on the background</span>
+            </label>
+            {spec.logo && (
+              <>
+                <Slider id="fx-ls" label="Size" value={spec.logoSize} min={4} max={95} unit="%" onChange={(logoSize) => patch({ logoSize })} />
+                <Slider id="fx-lx" label="Position X" value={spec.logoX} min={0} max={100} unit="%" onChange={(logoX) => patch({ logoX })} />
+                <Slider id="fx-ly" label="Position Y" value={spec.logoY} min={0} max={100} unit="%" onChange={(logoY) => patch({ logoY })} />
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-neutral-700">Logo colour</span>
+                  <div className="grid grid-cols-5 gap-1" role="group" aria-label="Logo colour">
+                    <button type="button" onClick={() => patch({ logoColor: 'auto' })} aria-pressed={spec.logoColor === 'auto'} className={`t-press min-h-[44px] rounded-md border text-xs font-medium ${spec.logoColor === 'auto' ? 'border-neutral-900 bg-neutral-900 text-neutral-50' : 'border-neutral-200 bg-surface text-neutral-700 hover:bg-neutral-50'}`}>
+                      Auto
+                    </button>
+                    {[['Surface', colors.surface], ['Ink', colors.ink], ['Primary', colors.primary], ['Accent', colors.accent]].map(([n, c]) => (
+                      <button key={n} type="button" onClick={() => patch({ logoColor: c })} aria-pressed={spec.logoColor === c.toLowerCase()} title={n} aria-label={`Logo colour ${n}`} className={`t-press min-h-[44px] rounded-md border-2 ${spec.logoColor === c.toLowerCase() ? 'border-neutral-900' : 'border-neutral-200'}`} style={{ background: c }} />
+                    ))}
+                  </div>
+                  {(() => {
+                    const used = resolveLogoColor(spec, logoWithBrand);
+                    const ratio = minContrastOnGradient(spec, used);
+                    return (
+                      <p className={`text-[11px] ${ratio >= 3 ? 'text-neutral-500' : 'text-amber-700'}`}>
+                        {spec.logoColor === 'auto' ? `Auto picks ${used}` : used} · contrast {Math.round(ratio * 10) / 10}:1 on the gradient {ratio >= 3 ? '(passes 3:1 for graphics)' : '(below 3:1, try another colour)'}
+                      </p>
+                    );
+                  })()}
+                </div>
+                <Slider id="fx-lo" label="Opacity" value={spec.logoOpacity} min={5} max={100} unit="%" onChange={(logoOpacity) => patch({ logoOpacity })} />
+                <Slider id="fx-lsh" label="Shadow" value={spec.logoShadow} min={0} max={100} onChange={(logoShadow) => patch({ logoShadow })} />
+              </>
+            )}
+          </Section>
+        )}
 
         <Section title="Canvas" hint={`${spec.width} × ${spec.height}`}>
           <div className="grid grid-cols-5 gap-1" role="group" aria-label="Aspect ratio">
@@ -415,10 +532,10 @@ export function EffectsStudio({ colors, brandName }: { colors: BrandColors; bran
           <div className="space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-700">Download</h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <button type="button" onClick={() => downloadBlob(new Blob([buildSvg(spec, { animated: true })], { type: 'image/svg+xml' }), `${fileBase}${hasAnim ? '-animated' : ''}.svg`)} className={btn}>
+              <button type="button" onClick={() => downloadBlob(new Blob([buildSvg(spec, { animated: true, logo: logoWithBrand })], { type: 'image/svg+xml' }), `${fileBase}${hasAnim ? '-animated' : ''}.svg`)} className={btn}>
                 SVG{hasAnim ? ' (animated)' : ''}
               </button>
-              <button type="button" onClick={() => downloadBlob(new Blob([buildSvg(spec, { animated: false })], { type: 'image/svg+xml' }), `${fileBase}-static.svg`)} className={btn}>
+              <button type="button" onClick={() => downloadBlob(new Blob([buildSvg(spec, { animated: false, logo: logoWithBrand })], { type: 'image/svg+xml' }), `${fileBase}-static.svg`)} className={btn}>
                 SVG (static)
               </button>
               <button type="button" onClick={() => exportPng(1)} disabled={busy !== null} className={btn}>

@@ -48,6 +48,27 @@ export interface FxSpec {
   width: number;
   height: number;
   radius: number;
+  /** the brand logo placed on top of the background */
+  logo: boolean;
+  /** longest side of the logo in % of the shorter canvas side */
+  logoSize: number;
+  logoX: number;
+  logoY: number;
+  /** 'auto' picks white or dark for contrast, otherwise a hex colour */
+  logoColor: string;
+  logoOpacity: number;
+  logoShadow: number;
+}
+
+/** The logo mark as an SVG path (from compileLogo) with its bounds. */
+export interface FxLogo {
+  d: string;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  /** brand colours to try first for an 'auto' logo colour (e.g. surface, ink) */
+  candidates?: string[];
 }
 
 export const FX_BGS: { id: FxBg; label: string }[] = [
@@ -113,6 +134,13 @@ export const DEFAULT_FX: FxSpec = {
   width: 1920,
   height: 1080,
   radius: 0,
+  logo: true,
+  logoSize: 34,
+  logoX: 50,
+  logoY: 50,
+  logoColor: 'auto',
+  logoOpacity: 100,
+  logoShadow: 25,
 };
 
 // ── helpers ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -203,13 +231,64 @@ export function normalizeSpec(raw: unknown): FxSpec {
     width: clamp(Math.round(num(o.width, d.width)), 64, 4096),
     height: clamp(Math.round(num(o.height, d.height)), 64, 4096),
     radius: clamp(Math.round(num(o.radius, d.radius)), 0, 400),
+    logo: o.logo === undefined ? d.logo : o.logo === true,
+    logoSize: clamp(num(o.logoSize, d.logoSize), 4, 95),
+    logoX: clamp(num(o.logoX, d.logoX), 0, 100),
+    logoY: clamp(num(o.logoY, d.logoY), 0, 100),
+    logoColor: o.logoColor === 'auto' ? 'auto' : hex(o.logoColor, d.logoColor),
+    logoOpacity: clamp(num(o.logoOpacity, d.logoOpacity), 5, 100),
+    logoShadow: clamp(num(o.logoShadow, d.logoShadow), 0, 100),
   };
 }
+
+// ── logo placement ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+function luminance(h: string): number {
+  const [r, g, b] = rgb(h).map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function contrast(a: string, b: string): number {
+  const la = luminance(a), lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** Lowest contrast of a colour against the gradient, sampled across the part of the canvas the logo usually covers. */
+export function minContrastOnGradient(spec: FxSpec, color: string): number {
+  let worst = Infinity;
+  for (let i = 0; i <= 8; i++) worst = Math.min(worst, contrast(color, sampleStops(spec, 0.15 + (i / 8) * 0.7)));
+  return worst;
+}
+
+/**
+ * 'auto': the first brand colour (surface, ink) that reaches 3:1 on the gradient (large graphic, WCAG 1.4.11),
+ * otherwise white or near-black, whichever contrasts more.
+ */
+export function resolveLogoColor(spec: FxSpec, logo?: FxLogo | null): string {
+  if (spec.logoColor !== 'auto') return spec.logoColor;
+  for (const c of logo?.candidates ?? []) if (isHex(c) && minContrastOnGradient(spec, c) >= 3) return c.toLowerCase();
+  const w = minContrastOnGradient(spec, '#ffffff'), d = minContrastOnGradient(spec, '#111827');
+  return w >= d ? '#ffffff' : '#111827';
+}
+
+function logoGeometry(spec: FxSpec, logo: FxLogo) {
+  const bw = Math.max(1, logo.maxX - logo.minX), bh = Math.max(1, logo.maxY - logo.minY);
+  const k = ((spec.logoSize / 100) * Math.min(spec.width, spec.height)) / Math.max(bw, bh);
+  const cx = (spec.width * spec.logoX) / 100, cy = (spec.height * spec.logoY) / 100;
+  const tx = cx - ((logo.minX + bw / 2) * k), ty = cy - ((logo.minY + bh / 2) * k);
+  return { bw, bh, k, cx, cy, tx, ty, w: bw * k, h: bh * k };
+}
+
+const hasLogo = (spec: FxSpec, logo?: FxLogo | null): logo is FxLogo => Boolean(spec.logo && logo && logo.d);
 
 // ── SVG ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface SvgOptions {
   animated: boolean;
+  logo?: FxLogo | null;
   /** rendered size in px (attributes only; the viewBox keeps the design size) */
   outWidth?: number;
 }
@@ -384,6 +463,17 @@ export function buildSvg(spec: FxSpec, opts: SvgOptions): string {
     body.push(fill);
   }
 
+  if (hasLogo(spec, opts.logo)) {
+    const g = logoGeometry(spec, opts.logo);
+    const color = resolveLogoColor(spec, opts.logo);
+    const sh = spec.logoShadow;
+    if (sh > 0) {
+      const sd = r2(4 + (sh / 100) * Math.min(W, H) * 0.03);
+      defs.push(`<filter id="fxs" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="${r2(sd * 0.5)}" stdDeviation="${sd}" flood-color="#000" flood-opacity="${r2(0.15 + (sh / 100) * 0.35)}"/></filter>`);
+    }
+    body.push(`<g${sh > 0 ? ' filter="url(#fxs)"' : ''} opacity="${r2(spec.logoOpacity / 100)}"><path transform="translate(${r2(g.tx)} ${r2(g.ty)}) scale(${r2(g.k * 1000) / 1000})" d="${opts.logo.d}" fill="${color}" fill-rule="evenodd"/></g>`);
+  }
+
   const clip = spec.radius > 0 ? `<clipPath id="fxc"><rect width="${W}" height="${H}" rx="${spec.radius}" ry="${spec.radius}"/></clipPath>` : '';
   if (clip) defs.push(clip);
   const inner = body.join('');
@@ -395,11 +485,11 @@ export function svgDataUri(svg: string): string {
 }
 
 /** Renders the static frame to a PNG blob (scale multiplies the design size; the long edge is capped at 8192 px). */
-export async function renderPng(spec: FxSpec, scale: number): Promise<Blob> {
+export async function renderPng(spec: FxSpec, scale: number, logo?: FxLogo | null): Promise<Blob> {
   const cap = 8192 / Math.max(spec.width, spec.height);
   const k = Math.min(scale, cap);
   const w = Math.round(spec.width * k), h = Math.round(spec.height * k);
-  const svg = buildSvg(spec, { animated: false, outWidth: w });
+  const svg = buildSvg(spec, { animated: false, outWidth: w, logo });
   const img = new Image();
   img.decoding = 'async';
   await new Promise<void>((resolve, reject) => {
@@ -460,7 +550,7 @@ function patternTileUri(spec: FxSpec): { uri: string; size: number } {
   return { uri: svgDataUri(svg).replace(/"/g, '%22'), size: s };
 }
 
-export function buildCss(spec: FxSpec, selector = '.fx-bg'): string {
+export function buildCss(spec: FxSpec, selector = '.fx-bg', logo?: FxLogo | null): string {
   const anim = spec.anim;
   const dir = spec.reverse ? 'alternate-reverse' : 'alternate';
   const dur = `${spec.speed}s`;
@@ -518,6 +608,17 @@ export function buildCss(spec: FxSpec, selector = '.fx-bg'): string {
       if (shim) lines.push(`@keyframes fx-pattern {\n  to { background-position: ${p.size}px ${p.size}px; }\n}`);
     }
   }
+  if (hasLogo(spec, logo)) {
+    const g = logoGeometry(spec, logo);
+    const color = resolveLogoColor(spec, logo);
+    const wp = r2((g.w / spec.width) * 100), hp = r2((g.h / spec.height) * 100);
+    const pad = 2;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${r2(logo.minX - pad)} ${r2(logo.minY - pad)} ${r2(g.bw + pad * 2)} ${r2(g.bh + pad * 2)}"><path d="${logo.d}" fill="${color}" fill-rule="evenodd"/></svg>`;
+    const sh = spec.logoShadow;
+    lines.push(
+      `${selector}::before {\n  content: "";\n  position: absolute;\n  z-index: 1;\n  left: ${r2(spec.logoX - wp / 2)}%;\n  top: ${r2(spec.logoY - hp / 2)}%;\n  width: ${wp}%;\n  height: ${hp}%;\n  background: url("${svgDataUri(svg).replace(/"/g, '%22')}") center / contain no-repeat;\n  opacity: ${r2(spec.logoOpacity / 100)};${sh > 0 ? `\n  filter: drop-shadow(0 ${r2(2 + sh * 0.1)}px ${r2(4 + sh * 0.3)}px rgba(0, 0, 0, ${r2(0.15 + (sh / 100) * 0.35)}));` : ''}\n  pointer-events: none;\n}`
+    );
+  }
   lines.push(`${selector} > * {\n  position: relative;\n  z-index: 1;\n}`);
   // keyframes
   if (anim === 'flow' || (anim === 'spin' && !usesProp)) {
@@ -541,7 +642,7 @@ export function buildCss(spec: FxSpec, selector = '.fx-bg'): string {
   return lines.join('\n\n');
 }
 
-export function buildHtml(spec: FxSpec): string {
+export function buildHtml(spec: FxSpec, logo?: FxLogo | null): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -550,7 +651,7 @@ export function buildHtml(spec: FxSpec): string {
 <title>${spec.name.replace(/[<>&]/g, '')}</title>
 <style>
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #111; }
-${buildCss(spec)}
+${buildCss(spec, '.fx-bg', logo)}
 </style>
 </head>
 <body>
@@ -560,8 +661,8 @@ ${buildCss(spec)}
 `;
 }
 
-export function buildReact(spec: FxSpec): string {
-  const css = buildCss(spec).replace(/`/g, '\\`').replace(/\$\{/g, '\\${');
+export function buildReact(spec: FxSpec, logo?: FxLogo | null): string {
+  const css = buildCss(spec, '.fx-bg', logo).replace(/`/g, '\\`').replace(/\$\{/g, '\\${');
   return `import type { ReactNode } from 'react';
 
 const css = \`
@@ -578,6 +679,34 @@ export function FxBackground({ children, className = '' }: { children?: ReactNod
   );
 }
 `;
+}
+
+// ── brand colours ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface FxBrand {
+  primary: string;
+  accent: string;
+  surface: string;
+  ink: string;
+}
+
+/** Recolours a spec with the brand palette: ink -> primary -> accent -> surface, sampled at each stop's position. */
+export function applyBrand(spec: FxSpec, brand: FxBrand): FxSpec {
+  const ramp: FxSpec = {
+    ...spec,
+    stops: [
+      { color: brand.ink, pos: 0 },
+      { color: brand.primary, pos: 38 },
+      { color: brand.accent, pos: 72 },
+      { color: brand.surface, pos: 100 },
+    ],
+  };
+  return normalizeSpec({
+    ...spec,
+    stops: spec.stops.map((st) => ({ pos: st.pos, color: sampleStops(ramp, st.pos / 100) })),
+    // the texture ink follows the palette too: multiply darkens with ink, everything else lightens with surface
+    texColor: spec.texBlend === 'multiply' ? brand.ink : brand.surface,
+  });
 }
 
 // ── presets & randomiser ────────────────────────────────────────────────────────────────────────────────────────────

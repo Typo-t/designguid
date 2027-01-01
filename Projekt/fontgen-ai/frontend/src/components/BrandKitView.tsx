@@ -712,7 +712,13 @@ export function BrandKitView({
           </button>
         ))}
       </div>
-      {studioMode === 'effects' && <EffectsStudio colors={colors} brandName={brandName} />}
+      {studioMode === 'effects' && (
+        <EffectsStudio
+          colors={colors}
+          brandName={brandName}
+          logo={compiledLogo.pathD && compiledLogo.bounds ? { d: compiledLogo.pathD, ...compiledLogo.bounds } : null}
+        />
+      )}
       <div className={`grid grid-cols-1 lg:grid-cols-[390px_1fr] xl:grid-cols-[430px_1fr] gap-6 lg:gap-8 items-start min-w-0 ${studioMode === 'effects' ? 'hidden' : ''}`}>
         {/* LEFT COLUMN — ONE Tabbed Builder Card */}
         <section
