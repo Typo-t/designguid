@@ -372,6 +372,24 @@ export function LogoStudioView({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [showSafeZone, setShowSafeZone] = useState(true);
+  // Open-canvas mode: the inspector can be folded away (Ctrl+\\); remembered per browser
+  const [panelOpen, setPanelOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('logo_panel_open') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const togglePanel = useCallback(() => {
+    setPanelOpen((v) => {
+      try {
+        window.localStorage.setItem('logo_panel_open', v ? '0' : '1');
+      } catch {
+        /* storage unavailable */
+      }
+      return !v;
+    });
+  }, []);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
 
@@ -1119,6 +1137,11 @@ export function LogoStudioView({
         setSelFills((doc.fills ?? []).map((f) => f.id));
         return;
       }
+      if (mod && e.key === '\\') {
+        e.preventDefault();
+        togglePanel();
+        return;
+      }
       if (mod && key === 'g') {
         e.preventDefault();
         if (e.shiftKey) {
@@ -1280,7 +1303,7 @@ export function LogoStudioView({
         pasteFallbackTimerRef.current = null;
       }
     };
-  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selGuides, selFills, traceEdit]);
+  }, [compiled.pathD, copySelected, cutSelected, deleteShapes, doc.shapes, draftLine, drawDraft, duplicateSelected, finishDraftLine, groupSelected, handleSaveToLibrary, loadTraceFile, marquee, pasteCopiedShapes, redo, selectTool, selectedIds, selectedShapes.length, templatesOpen, tool, undo, ungroupSelected, guideDraft, selGuides, selFills, traceEdit, togglePanel]);
 
   // Pointer coordinate mapping
   const clientToSvg = useCallback((clientX: number, clientY: number): [number, number] => {
@@ -1714,7 +1737,7 @@ export function LogoStudioView({
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0) return null;
     const raw = axis === 'v' ? ((e.clientX - rect.left) / rect.width) * VIEWBOX_SIZE : ((e.clientY - rect.top) / rect.height) * VIEWBOX_SIZE;
-    const thick = (24 / rect.width) * VIEWBOX_SIZE;
+    const thick = (18 / rect.width) * VIEWBOX_SIZE;
     let pos = raw;
     if (!e.altKey) {
       const candidates = [CENTER, VIEWBOX_SIZE * 0.1, VIEWBOX_SIZE * 0.9, ...guideSnapPoints(doc.guides).map((q) => (axis === 'v' ? q[0] : q[1]))];
@@ -2702,7 +2725,7 @@ export function LogoStudioView({
 
       {/* ZONE 1 — Slim Top Canvas Bar */}
       <header
-        className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 min-w-0"
+        className="px-1 flex flex-wrap items-center justify-between gap-2 min-w-0"
         aria-label="Logo Studio Header"
       >
         <div className="flex items-center gap-2 min-w-0 flex-1 basis-[200px]">
@@ -2810,7 +2833,7 @@ export function LogoStudioView({
             }`}
           >
             <ImageIcon className="w-4 h-4 shrink-0" />
-            <span>Trace</span>
+            <span className="hidden sm:inline">Trace</span>
           </button>
 
           {/* Save */}
@@ -2824,12 +2847,12 @@ export function LogoStudioView({
             {savedToLib ? (
               <>
                 <CheckIcon className="w-4 h-4 text-emerald-700 t-success-check shrink-0" />
-                <span>Saved</span>
+                <span className="hidden sm:inline">Saved</span>
               </>
             ) : (
               <>
                 <SaveIcon className="w-4 h-4 shrink-0" />
-                <span>Save</span>
+                <span className="hidden sm:inline">Save</span>
               </>
             )}
           </button>
@@ -2844,14 +2867,30 @@ export function LogoStudioView({
             <BrandKitIcon className="w-4 h-4 shrink-0" />
             <span>Brand Kit &rarr;</span>
           </button>
+
+          {/* Fold the inspector away for a fully open canvas */}
+          <button
+            type="button"
+            onClick={togglePanel}
+            aria-pressed={!panelOpen}
+            aria-label={panelOpen ? 'Hide panel' : 'Show panel'}
+            title={`${panelOpen ? 'Hide' : 'Show'} panel (Ctrl+\\)`}
+            className="t-press hidden lg:inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-50 text-xs font-medium text-neutral-800"
+          >
+            <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M15 4v16" />
+            </svg>
+            <span>{panelOpen ? 'Focus' : 'Panel'}</span>
+          </button>
         </div>
       </header>
 
       {/* MAIN WORKSPACE — Zone 2 (Dominant Canvas ~68%) + Zone 3 (Tabbed Inspector ~32%) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4 items-start">
       {/* ZONE 2 — Dominant Canvas + Floating Bottom Tool Pill */}
       <section
-        className="lg:col-span-8 xl:col-span-9 min-w-0 relative bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 p-4 sm:p-5"
+        className={`${panelOpen ? 'lg:col-span-8 xl:col-span-9' : 'lg:col-span-12'} min-w-0 relative bg-surface border border-neutral-200 rounded-lg p-1.5 sm:p-2`}
         aria-label="Logo Studio Canvas"
       >
         {/* Interactive SVG Canvas */}
@@ -2877,7 +2916,7 @@ export function LogoStudioView({
               setPenHover(null);
             }}
             onDoubleClick={handleCanvasDoubleClick}
-            className={`block aspect-square w-full max-h-[58svh] sm:max-h-[calc(100svh-230px)] min-h-[280px] sm:min-h-[420px] mx-auto select-none touch-none ${
+            className={`block aspect-square w-full max-h-[58svh] sm:max-h-[calc(100svh-170px)] min-h-[280px] sm:min-h-[420px] mx-auto select-none touch-none ${
               traceEdit ? 'cursor-move' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair'
             }`}
             role="application"
@@ -3359,10 +3398,10 @@ export function LogoStudioView({
           </svg>
           {/* Rulers: drag a guide line out of any edge */}
           {([
-            ['left', 'v', 'left-0 top-0 bottom-0 w-6 border-r cursor-col-resize', 'to bottom'],
-            ['right', 'v', 'right-0 top-0 bottom-0 w-6 border-l cursor-col-resize', 'to bottom'],
-            ['top', 'h', 'left-0 right-0 top-0 h-6 border-b cursor-row-resize', 'to right'],
-            ['bottom', 'h', 'left-0 right-0 bottom-0 h-6 border-t cursor-row-resize', 'to right'],
+            ['left', 'v', 'left-0 top-0 bottom-0 w-4 [@media(pointer:coarse)]:w-6 border-r cursor-col-resize', 'to bottom'],
+            ['right', 'v', 'right-0 top-0 bottom-0 w-4 [@media(pointer:coarse)]:w-6 border-l cursor-col-resize', 'to bottom'],
+            ['top', 'h', 'left-0 right-0 top-0 h-4 [@media(pointer:coarse)]:h-6 border-b cursor-row-resize', 'to right'],
+            ['bottom', 'h', 'left-0 right-0 bottom-0 h-4 [@media(pointer:coarse)]:h-6 border-t cursor-row-resize', 'to right'],
           ] as const).map(([side, axis, cls, dir]) => (
             <div
               key={side}
@@ -3372,8 +3411,8 @@ export function LogoStudioView({
               onPointerMove={moveRuler}
               onPointerUp={endRuler}
               onPointerCancel={cancelRuler}
-              className={`absolute z-10 touch-none select-none border-neutral-200 bg-neutral-100/90 ${cls}`}
-              style={{ backgroundImage: `repeating-linear-gradient(${dir}, rgba(0,0,0,0.28) 0, rgba(0,0,0,0.28) 1px, transparent 1px, transparent 5%)` }}
+              className={`absolute z-10 touch-none select-none border-neutral-200/70 bg-neutral-100/60 opacity-70 hover:opacity-100 transition-opacity ${cls}`}
+              style={{ backgroundImage: `repeating-linear-gradient(${dir}, rgba(0,0,0,0.18) 0, rgba(0,0,0,0.18) 1px, transparent 1px, transparent 5%)` }}
             />
           ))}
           </div>
@@ -3386,7 +3425,7 @@ export function LogoStudioView({
               }}
               aria-pressed={traceEdit}
               title="Move and scale the trace image on the canvas"
-              className={`t-press absolute right-8 top-8 z-20 inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border text-xs font-medium shadow-elevation-2 ${
+              className={`t-press absolute right-6 top-6 z-20 inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-md border text-xs font-medium shadow-elevation-2 ${
                 traceEdit ? 'border-primary-600 bg-primary-600 text-white' : 'border-neutral-200 bg-surface/95 text-neutral-800 hover:bg-neutral-50'
               }`}
             >
@@ -3395,12 +3434,12 @@ export function LogoStudioView({
             </button>
           )}
           {traceEdit && (
-            <div className="pointer-events-none absolute inset-x-2 bottom-8 rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
+            <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 mx-auto max-w-xl rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
               Trace mode: drag the image to move it, drag a corner handle to scale it. Esc or Done leaves the mode.
             </div>
           )}
           {tool === 'pen' && (
-            <div className="absolute left-8 top-8 inline-flex p-1 rounded-md bg-surface/95 border border-neutral-200 shadow-elevation-2 gap-1" role="group" aria-label="Pen mode">
+            <div className="absolute left-6 top-6 inline-flex p-1 rounded-md bg-surface/95 border border-neutral-200 shadow-elevation-2 gap-1" role="group" aria-label="Pen mode">
               {(['fill', 'erase'] as const).map((m) => (
                 <button
                   key={m}
@@ -3417,7 +3456,7 @@ export function LogoStudioView({
             </div>
           )}
           {!traceEdit && (tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (
-            <div className="pointer-events-none absolute inset-x-2 bottom-8 rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
+            <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 mx-auto max-w-xl rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
               {tool === 'guide-circle' && 'Guide circle: drag from one corner to the opposite one (any direction; Alt = from the centre). Snaps to centres, intersections and tangents. Drag a circle to move it; select it, then drag a square handle to resize. Delete removes the selected guide.'}
               {tool === 'guide-line' && 'Guide line: drag from one point to another (Shift = 15° steps). Drag an end point or the line to edit.'}
               {tool === 'pen' &&
@@ -3462,21 +3501,10 @@ export function LogoStudioView({
             </div>
           )}
 
-          {/* Drag-and-drop overlay */}
-          {isDraggingFile && (
-            <div className="absolute inset-0 bg-primary-50/90 flex items-center justify-center pointer-events-none">
-              <div className="flex items-center gap-2.5 px-4 py-3 rounded-md bg-surface border border-primary-300 shadow-elevation-2 text-sm font-medium text-primary-800">
-                <ImageIcon className="w-5 h-5" />
-                <span>Drop image to set as tracing guide</span>
-              </div>
-            </div>
-          )}
-        </div>
-
         {/* Floating Bottom-Center Tool Pill (Excalidraw style) */}
-        <div className="mt-3 flex justify-center min-w-0 max-w-full">
+        <div className="flex justify-center px-2 py-2 min-w-0 lg:pointer-events-none lg:absolute lg:left-6 lg:top-20 lg:bottom-3 lg:z-30 lg:block lg:p-0 lg:w-auto">
           <div
-            className="inline-flex flex-nowrap sm:flex-wrap items-center justify-start sm:justify-center gap-1 p-1.5 max-w-full overflow-x-auto no-scrollbar rounded-full bg-surface/95 backdrop-blur-sm border border-neutral-200 shadow-elevation-3"
+            className="pointer-events-auto inline-flex flex-nowrap lg:flex-col items-center justify-start sm:justify-center gap-1 p-1.5 max-w-full lg:max-h-full overflow-x-auto lg:overflow-x-visible lg:overflow-y-auto no-scrollbar rounded-full lg:rounded-2xl bg-surface/95 backdrop-blur-sm border border-neutral-200 shadow-elevation-3"
             role="toolbar"
             aria-label="Drawing tools and history"
           >
@@ -3494,9 +3522,9 @@ export function LogoStudioView({
                 }`}
               >
                 {t.icon}
-                <span className="hidden sm:inline">{t.label}</span>
+                <span className="hidden sm:inline lg:hidden">{t.label}</span>
                 <kbd
-                  className={`hidden md:inline-block text-[10px] font-mono px-1 py-0.5 rounded leading-none ${
+                  className={`hidden md:inline-block lg:hidden text-[10px] font-mono px-1 py-0.5 rounded leading-none ${
                     tool === t.id
                       ? 'bg-neutral-800 text-neutral-300'
                       : 'bg-neutral-100 text-neutral-500 border border-neutral-200'
@@ -3507,7 +3535,7 @@ export function LogoStudioView({
               </button>
             ))}
 
-            <span className="w-px h-6 bg-neutral-200 mx-0.5 shrink-0" aria-hidden="true" />
+            <span className="w-px h-6 lg:w-6 lg:h-px bg-neutral-200 mx-0.5 lg:mx-0 lg:my-0.5 shrink-0" aria-hidden="true" />
 
             <button
               type="button"
@@ -3531,10 +3559,29 @@ export function LogoStudioView({
             </button>
           </div>
         </div>
+
+          {/* Empty-canvas hint */}
+          {doc.shapes.length === 0 && guideCount(doc.guides) === 0 && !traceImage && tool === 'select' && (
+            <p className="pointer-events-none absolute inset-x-0 top-1/3 px-6 text-center text-sm text-neutral-500">
+              Pick a tool below and draw, or start from <span className="font-medium text-neutral-700">Templates</span>.
+            </p>
+          )}
+
+          {/* Drag-and-drop overlay */}
+          {isDraggingFile && (
+            <div className="absolute inset-0 bg-primary-50/90 flex items-center justify-center pointer-events-none">
+              <div className="flex items-center gap-2.5 px-4 py-3 rounded-md bg-surface border border-primary-300 shadow-elevation-2 text-sm font-medium text-primary-800">
+                <ImageIcon className="w-5 h-5" />
+                <span>Drop image to set as tracing guide</span>
+              </div>
+            </div>
+          )}
+        </div>
+
       </section>
 
       {/* ZONE 3 — ONE Clean Right-Side Tabbed Inspector */}
-      <aside className="lg:col-span-4 xl:col-span-3 min-w-0 lg:sticky lg:top-20" aria-label="Logo Inspector">
+      <aside className={`lg:col-span-4 xl:col-span-3 min-w-0 lg:sticky lg:top-20 ${panelOpen ? '' : 'lg:hidden'}`} aria-label="Logo Inspector">
         <div className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 overflow-hidden min-w-0">
           {/* 3 Crisp Inspector Tabs */}
           <div
@@ -3987,10 +4034,6 @@ export function LogoStudioView({
                         <GuideCircleIcon className="w-3.5 h-3.5 text-neutral-500" />
                         <span>Construction</span>
                       </span>
-                      <p className="text-xs text-neutral-600">
-                        <strong>Guide circle</strong> (G) and <strong>guide line</strong> (H) build the geometry, the <strong>fill pen</strong> (F) fills the regions between
-                        them: click to fill, drag to paint, click a filled region to erase. Add / Cut decides what the pen does. Everything snaps to centres, intersections and tangents (Alt = free).
-                      </p>
 
                       <div className="grid grid-cols-2 gap-2">
                         <button
