@@ -1041,6 +1041,7 @@ The logo is the primary Distinctive Brand Asset (DBA) of the company:
 ## 5. Construction from Circles (Konstruktionsmodus)
 Many timeless marks are not drawn freehand but **constructed**: circles and lines define the proportions, the mark is the set of regions between them. The Logo Studio has a construction mode for this (guide circle `G`, guide line `H`, fill pen `F`).
 - **Start with the system, not the shape:** a chain of circles with one ratio (the golden ratio 1 : 1.618, so 0.618 per step, gives the classic spiral), a baseline, and a few tangent lines. Decide the ratio before drawing anything.
+- **Draw like in Figma / Illustrator:** drag a guide circle from one corner to the opposite corner (Alt = from the centre) and pull horizontal and vertical guide lines out of the rulers on any edge of the canvas; Ctrl+A selects layers, guides and fills together.
 - **Everything touches something:** circles are tangent to each other or pass through intersections; edges of the mark run along tangents. Free-floating curves break the logic (the studio snaps centres, quadrant points, intersections, tangents and equal radii, Alt = free).
 - **Fill regions, do not trace outlines:** the fill pen colours the lenses, crescents and rings between guides. Filled regions follow the guides, so the proportions can still be tuned after filling.
 - **Photos as reference only:** trace a reference (animal, object) on a locked background layer, find the circles that fit its curves, then remove the reference; the mark must stand on its own geometry.

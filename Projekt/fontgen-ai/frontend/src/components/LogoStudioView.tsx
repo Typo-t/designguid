@@ -37,6 +37,7 @@ import {
   emptyGuides,
   exportConstructionSvg,
   guideCount,
+  guideSnapPoints,
   pathsToD,
   pointInPathD,
   regionPaths,
@@ -105,13 +106,13 @@ type ResizeHandle = 'nw' | 'ne' | 'se' | 'sw';
 
 /** Construction guides and the fill pen: what the pointer is doing right now. */
 type GuideGesture =
-  | { type: 'new-circle'; cx: number; cy: number }
+  | { type: 'new-circle'; cx: number; cy: number }   // (cx, cy) = the corner where the drag started (the centre with Alt)
   | { type: 'new-line'; x1: number; y1: number }
   | { type: 'edit'; doc: LogoDoc; snapshot: LogoDoc; moved: boolean; apply: (rawX: number, rawY: number, mods: { alt: boolean; shift: boolean }) => LogoGuides }
   | { type: 'pen'; mode: 'paint' | 'erase'; painted: Set<string>; snapshot: LogoDoc; doc: LogoDoc };
 
 type GuideDraft =
-  | { kind: 'circle'; cx: number; cy: number; r: number }
+  | { kind: 'circle'; cx: number; cy: number; r: number; box?: [number, number, number, number] }
   | { kind: 'line'; x1: number; y1: number; x2: number; y2: number };
 type ExportVariant = 'brand' | 'black' | 'white';
 
@@ -1013,7 +1014,12 @@ export function LogoStudioView({
       }
       if (mod && key === 'a') {
         e.preventDefault();
-        setSelectedIds(doc.shapes.filter((s) => s.visible !== false).map((s) => s.id));
+        const allIds = doc.shapes.filter((s) => s.visible !== false).map((s) => s.id);
+        const same = allIds.length === selectedIds.length && allIds.every((id) => selectedIds.includes(id));
+        if (allIds.length > 0 && !same) keepGuidesRef.current = true;
+        setSelectedIds(allIds);
+        setSelGuides([...(doc.guides?.circles ?? []).map((c) => c.id), ...(doc.guides?.lines ?? []).map((l) => l.id)]);
+        setSelFills((doc.fills ?? []).map((f) => f.id));
         return;
       }
       if (mod && key === 'g') {
@@ -1114,6 +1120,7 @@ export function LogoStudioView({
       }
       if (e.key === 'Escape' && (guideGesture.current || guideDraft)) {
         guideGesture.current = null;
+        rulerRef.current = null;
         setGuideDraft(null);
         return;
       }
@@ -1603,12 +1610,77 @@ export function LogoStudioView({
     }
   };
 
+  // Rulers (like Figma / Illustrator): drag a vertical or horizontal guide line out of any edge of the canvas
+  const rulerRef = useRef<{ axis: 'v' | 'h' } | null>(null);
+
+  const rulerPosition = (e: ReactPointerEvent<HTMLElement>, axis: 'v' | 'h') => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return null;
+    const raw = axis === 'v' ? ((e.clientX - rect.left) / rect.width) * VIEWBOX_SIZE : ((e.clientY - rect.top) / rect.height) * VIEWBOX_SIZE;
+    const thick = (24 / rect.width) * VIEWBOX_SIZE;
+    let pos = raw;
+    if (!e.altKey) {
+      const candidates = [CENTER, VIEWBOX_SIZE * 0.1, VIEWBOX_SIZE * 0.9, ...guideSnapPoints(doc.guides).map((q) => (axis === 'v' ? q[0] : q[1]))];
+      let best = 8;
+      for (const c of candidates) if (Math.abs(c - raw) < best) { best = Math.abs(c - raw); pos = c; }
+    }
+    return { pos: round1(pos), raw, valid: raw > thick && raw < VIEWBOX_SIZE - thick };
+  };
+
+  const beginRuler = (e: ReactPointerEvent<HTMLElement>, axis: 'v' | 'h') => {
+    if (e.button !== 0 || guideCount(doc.guides) >= MAX_GUIDES) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    rulerRef.current = { axis };
+  };
+  const moveRuler = (e: ReactPointerEvent<HTMLElement>) => {
+    const r = rulerRef.current;
+    if (!r) return;
+    const p = rulerPosition(e, r.axis);
+    if (!p || !p.valid) {
+      setGuideDraft(null);
+      return;
+    }
+    setGuideDraft(r.axis === 'v' ? { kind: 'line', x1: p.pos, y1: 0, x2: p.pos, y2: VIEWBOX_SIZE } : { kind: 'line', x1: 0, y1: p.pos, x2: VIEWBOX_SIZE, y2: p.pos });
+  };
+  const endRuler = (e: ReactPointerEvent<HTMLElement>) => {
+    const r = rulerRef.current;
+    rulerRef.current = null;
+    setGuideDraft(null);
+    if (!r) return;
+    const p = rulerPosition(e, r.axis);
+    if (!p || !p.valid || guideCount(doc.guides) >= MAX_GUIDES) return;
+    const g = doc.guides ?? emptyGuides();
+    const id = newGuideId('gl');
+    const line = r.axis === 'v' ? { id, x1: p.pos, y1: 0, x2: p.pos, y2: VIEWBOX_SIZE } : { id, x1: 0, y1: p.pos, x2: VIEWBOX_SIZE, y2: p.pos };
+    commitDoc({ ...doc, guides: { ...g, lines: [...g.lines, line] } });
+    setShowGuides(true);
+    pickGuide(id);
+  };
+  const cancelRuler = () => {
+    rulerRef.current = null;
+    setGuideDraft(null);
+  };
+
   const moveGuide = (rawX: number, rawY: number, snapped: [number, number], e: ReactPointerEvent<SVGSVGElement>) => {
     const gg = guideGesture.current;
     if (!gg) return;
     if (gg.type === 'new-circle') {
-      const r = round1(snapRadius(gg.cx, gg.cy, Math.hypot(rawX - gg.cx, rawY - gg.cy), doc.guides));
-      setGuideDraft({ kind: 'circle', cx: gg.cx, cy: gg.cy, r });
+      if (e.altKey) {
+        // Alt: from the centre
+        const r = round1(snapRadius(gg.cx, gg.cy, Math.hypot(rawX - gg.cx, rawY - gg.cy), doc.guides));
+        setGuideDraft({ kind: 'circle', cx: gg.cx, cy: gg.cy, r });
+      } else {
+        // like Figma / Illustrator: drag from a corner to the opposite corner (any direction), the circle fills that square
+        const dx = rawX - gg.cx, dy = rawY - gg.cy;
+        const sx = dx >= 0 ? 1 : -1, sy = dy >= 0 ? 1 : -1;
+        const side0 = Math.max(Math.abs(dx), Math.abs(dy));
+        const r0 = side0 / 2;
+        const r = round1(snapRadius(gg.cx + (sx * side0) / 2, gg.cy + (sy * side0) / 2, r0, doc.guides));
+        const cx = round1(gg.cx + sx * r);
+        const cy = round1(gg.cy + sy * r);
+        setGuideDraft({ kind: 'circle', cx, cy, r, box: [Math.min(gg.cx, gg.cx + sx * 2 * r), Math.min(gg.cy, gg.cy + sy * 2 * r), 2 * r, 2 * r] });
+      }
     } else if (gg.type === 'new-line') {
       let [x2, y2] = snapped;
       if (e.shiftKey) {
@@ -2640,6 +2712,7 @@ export function LogoStudioView({
               : 'border-neutral-200'
           }`}
         >
+          <div className="relative mx-auto w-full max-w-[68svh]">
           <svg
             ref={svgRef}
             viewBox={`0 0 ${VIEWBOX_SIZE} ${VIEWBOX_SIZE}`}
@@ -2811,6 +2884,7 @@ export function LogoStudioView({
             )}
             {guideDraft && guideDraft.kind === 'circle' && guideDraft.r > 0 && (
               <g className="pointer-events-none">
+                {guideDraft.box && <rect x={guideDraft.box[0]} y={guideDraft.box[1]} width={guideDraft.box[2]} height={guideDraft.box[3]} fill="none" stroke="#ea580c" strokeOpacity={0.5} strokeWidth={1.5} strokeDasharray="4 5" />}
                 <circle cx={guideDraft.cx} cy={guideDraft.cy} r={guideDraft.r} fill="none" stroke="#ea580c" strokeWidth={2.5} strokeDasharray="8 6" />
                 <line x1={guideDraft.cx} y1={guideDraft.cy} x2={guideDraft.cx + guideDraft.r} y2={guideDraft.cy} stroke="#ea580c" strokeWidth={1.5} />
                 <text x={guideDraft.cx + guideDraft.r / 2} y={guideDraft.cy - 8} fontSize={22} textAnchor="middle" fill="#ea580c">{`r ${guideDraft.r}`}</text>
@@ -3114,8 +3188,28 @@ export function LogoStudioView({
               </g>
             )}
           </svg>
+          {/* Rulers: drag a guide line out of any edge */}
+          {([
+            ['left', 'v', 'left-0 top-0 bottom-0 w-6 border-r cursor-col-resize', 'to bottom'],
+            ['right', 'v', 'right-0 top-0 bottom-0 w-6 border-l cursor-col-resize', 'to bottom'],
+            ['top', 'h', 'left-0 right-0 top-0 h-6 border-b cursor-row-resize', 'to right'],
+            ['bottom', 'h', 'left-0 right-0 bottom-0 h-6 border-t cursor-row-resize', 'to right'],
+          ] as const).map(([side, axis, cls, dir]) => (
+            <div
+              key={side}
+              role="presentation"
+              title={axis === 'v' ? 'Drag out a vertical guide line' : 'Drag out a horizontal guide line'}
+              onPointerDown={(e) => beginRuler(e, axis)}
+              onPointerMove={moveRuler}
+              onPointerUp={endRuler}
+              onPointerCancel={cancelRuler}
+              className={`absolute z-10 touch-none select-none border-neutral-200 bg-neutral-100/90 ${cls}`}
+              style={{ backgroundImage: `repeating-linear-gradient(${dir}, rgba(0,0,0,0.28) 0, rgba(0,0,0,0.28) 1px, transparent 1px, transparent 5%)` }}
+            />
+          ))}
+          </div>
           {tool === 'pen' && (
-            <div className="absolute left-2 top-2 inline-flex p-1 rounded-md bg-surface/95 border border-neutral-200 shadow-elevation-2 gap-1" role="group" aria-label="Pen mode">
+            <div className="absolute left-8 top-8 inline-flex p-1 rounded-md bg-surface/95 border border-neutral-200 shadow-elevation-2 gap-1" role="group" aria-label="Pen mode">
               {(['fill', 'erase'] as const).map((m) => (
                 <button
                   key={m}
@@ -3132,8 +3226,8 @@ export function LogoStudioView({
             </div>
           )}
           {(tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (
-            <div className="pointer-events-none absolute inset-x-2 bottom-2 rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
-              {tool === 'guide-circle' && 'Guide circle: drag from the centre. Snaps to centres, intersections and tangents (Alt = free). Drag a circle to move it; select it, then drag a square handle to resize. Delete removes the selected guide.'}
+            <div className="pointer-events-none absolute inset-x-2 bottom-8 rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
+              {tool === 'guide-circle' && 'Guide circle: drag from one corner to the opposite one (any direction; Alt = from the centre). Snaps to centres, intersections and tangents. Drag a circle to move it; select it, then drag a square handle to resize. Delete removes the selected guide.'}
               {tool === 'guide-line' && 'Guide line: drag from one point to another (Shift = 15° steps). Drag an end point or the line to edit.'}
               {tool === 'pen' &&
                 (guideCount(doc.guides) === 0
