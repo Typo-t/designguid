@@ -217,6 +217,21 @@ export function pathsToD(paths: CPath[]): string {
     .join(' ');
 }
 
+/** Even-odd point test against compiled SVG path data (M/L/Z polygons as produced by pathsToD / compileLogo). */
+export function pointInPathD(d: string, x: number, y: number): boolean {
+  let inside = false;
+  for (const ring of d.split('M').slice(1)) {
+    const nums = (ring.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+    const pts: [number, number][] = [];
+    for (let i = 0; i + 1 < nums.length; i += 2) pts.push([nums[i], nums[i + 1]]);
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+  }
+  return inside;
+}
+
 // ── snapping ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 type P = [number, number];

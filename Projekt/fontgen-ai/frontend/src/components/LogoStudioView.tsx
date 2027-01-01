@@ -29,6 +29,8 @@ import {
 } from '../lib/logoEngine';
 import {
   MAX_GUIDES,
+  GuideCircle,
+  LogoFill,
   LogoGuides,
   conditionKey,
   conditionsAt,
@@ -36,6 +38,7 @@ import {
   exportConstructionSvg,
   guideCount,
   pathsToD,
+  pointInPathD,
   regionPaths,
   snapRadius,
   snapToGuides,
@@ -1472,7 +1475,7 @@ export function LogoStudioView({
             </div>
           </>
         )}
-        <p className="text-[11px] text-neutral-500">Drag on the canvas (centre, rim, end points or the line), type exact values, or nudge with the arrow keys (Shift = 10).</p>
+        <p className="text-[11px] text-neutral-500">Drag the circle or line to move it, a square handle to resize a circle, an end point to stretch a line. Or type exact values, or nudge with the arrow keys (Shift = 10).</p>
       </div>
     );
   };
@@ -1499,44 +1502,66 @@ export function LogoStudioView({
   };
 
   /** Picks an existing guide under the pointer: centre and line ends first, then the rim or the line itself. */
+  /** Moving a guide: snaps to guide points and grid points only when they are close, otherwise it follows the pointer freely. */
+  const snapMove = (guides: LogoGuides | undefined, x: number, y: number, alt: boolean): [number, number] => {
+    if (alt) return [round1(x), round1(y)];
+    const gp = snapToGuides(x, y, guides, 12);
+    if (gp) return gp;
+    const [gx, gy] = snapToGrid(x, y, doc.grid, doc.gridSteps);
+    return Math.hypot(gx - x, gy - y) <= 12 ? [gx, gy] : [round1(x), round1(y)];
+  };
+
+  /**
+   * Picks a guide under the pointer. Circles: drag the outline or the centre to MOVE, drag one of the four square handles of a
+   * selected circle to RESIZE. Lines: drag an end point to move it, the line itself to move the whole line.
+   */
   const hitGuide = (rawX: number, rawY: number, k = 1, group: string[] = []): { id: string; gesture: GuideGesture } | null => {
     const g = doc.guides;
     if (!g) return null;
     const edit = (apply: (x: number, y: number, m: { alt: boolean; shift: boolean }) => LogoGuides): GuideGesture => ({ type: 'edit', doc, snapshot: doc, moved: false, apply });
     const others = (id: string): LogoGuides => ({ circles: g.circles.filter((c) => c.id !== id), lines: g.lines.filter((l) => l.id !== id) });
+    const moveCircle = (c: GuideCircle) => ({
+      id: c.id,
+      gesture: edit((x, y, m) => {
+        const [nx, ny] = snapMove(others(c.id), c.cx + (x - rawX), c.cy + (y - rawY), m.alt);
+        const moving = group.length > 1 && group.includes(c.id) ? group : [c.id];
+        const dx = nx - c.cx, dy = ny - c.cy;
+        return {
+          circles: g.circles.map((q) => (q.id === c.id ? { ...q, cx: nx, cy: ny } : moving.includes(q.id) ? { ...q, cx: round1(q.cx + dx), cy: round1(q.cy + dy) } : q)),
+          lines: g.lines.map((l) => (moving.includes(l.id) ? { ...l, x1: round1(l.x1 + dx), y1: round1(l.y1 + dy), x2: round1(l.x2 + dx), y2: round1(l.y2 + dy) } : l)),
+        };
+      }),
+    });
 
+    // 1. the four square handles of a selected circle resize it
     for (const c of g.circles) {
-      if (Math.hypot(rawX - c.cx, rawY - c.cy) < 14 * k) {
-        return { id: c.id, gesture: edit((x, y, m) => {
-          const [nx, ny] = snapIn(others(c.id), c.cx + (x - rawX), c.cy + (y - rawY), m.alt);
-          const moving = group.length > 1 && group.includes(c.id) ? group : [c.id];
-          const dx = nx - c.cx, dy = ny - c.cy;
-          return {
-            circles: g.circles.map((k) => (k.id === c.id ? { ...k, cx: nx, cy: ny } : moving.includes(k.id) ? { ...k, cx: round1(k.cx + dx), cy: round1(k.cy + dy) } : k)),
-            lines: g.lines.map((l) => (moving.includes(l.id) ? { ...l, x1: round1(l.x1 + dx), y1: round1(l.y1 + dy), x2: round1(l.x2 + dx), y2: round1(l.y2 + dy) } : l)),
-          };
-        }) };
+      if (!selGuides.includes(c.id)) continue;
+      for (const [hx, hy] of [[c.cx + c.r, c.cy], [c.cx - c.r, c.cy], [c.cx, c.cy - c.r], [c.cx, c.cy + c.r]]) {
+        if (Math.hypot(rawX - hx, rawY - hy) < 16 * k) {
+          return { id: c.id, gesture: edit((x, y) => {
+            const r = round1(Math.max(4, snapRadius(c.cx, c.cy, Math.hypot(x - c.cx, y - c.cy), others(c.id))));
+            return { ...g, circles: g.circles.map((q) => (q.id === c.id ? { ...q, r } : q)) };
+          }) };
+        }
       }
     }
+    // 2. centres move the circle
+    for (const c of g.circles) if (Math.hypot(rawX - c.cx, rawY - c.cy) < 18 * k) return moveCircle(c);
+    // 3. line end points
     for (const l of g.lines) {
       for (const end of [1, 2] as const) {
         const ex = end === 1 ? l.x1 : l.x2, ey = end === 1 ? l.y1 : l.y2;
         if (Math.hypot(rawX - ex, rawY - ey) < 14 * k) {
           return { id: l.id, gesture: edit((x, y, m) => {
-            const [nx, ny] = snapIn(others(l.id), x, y, m.alt);
-            return { ...g, lines: g.lines.map((k) => (k.id === l.id ? (end === 1 ? { ...k, x1: nx, y1: ny } : { ...k, x2: nx, y2: ny }) : k)) };
+            const [nx, ny] = snapMove(others(l.id), x, y, m.alt);
+            return { ...g, lines: g.lines.map((q) => (q.id === l.id ? (end === 1 ? { ...q, x1: nx, y1: ny } : { ...q, x2: nx, y2: ny }) : q)) };
           }) };
         }
       }
     }
-    for (const c of g.circles) {
-      if (Math.abs(Math.hypot(rawX - c.cx, rawY - c.cy) - c.r) < 10 * k) {
-        return { id: c.id, gesture: edit((x, y) => {
-          const r = round1(Math.max(4, snapRadius(c.cx, c.cy, Math.hypot(x - c.cx, y - c.cy), others(c.id))));
-          return { ...g, circles: g.circles.map((k) => (k.id === c.id ? { ...k, r } : k)) };
-        }) };
-      }
-    }
+    // 4. the outline of a circle moves it as well
+    for (const c of g.circles) if (Math.abs(Math.hypot(rawX - c.cx, rawY - c.cy) - c.r) < 12 * k) return moveCircle(c);
+    // 5. a line moves as a whole
     for (const l of g.lines) {
       const dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy);
       if (len > 1e-6 && Math.abs((dx * (rawY - l.y1) - dy * (rawX - l.x1)) / len) < 8 * k) {
@@ -1545,7 +1570,7 @@ export function LogoStudioView({
           const moving = group.length > 1 && group.includes(l.id) ? group : [l.id];
           return {
             circles: g.circles.map((c) => (moving.includes(c.id) ? { ...c, cx: round1(c.cx + mx), cy: round1(c.cy + my) } : c)),
-            lines: g.lines.map((k) => (moving.includes(k.id) ? { ...k, x1: round1(k.x1 + mx), y1: round1(k.y1 + my), x2: round1(k.x2 + mx), y2: round1(k.y2 + my) } : k)),
+            lines: g.lines.map((q) => (moving.includes(q.id) ? { ...q, x1: round1(q.x1 + mx), y1: round1(q.y1 + my), x2: round1(q.x2 + mx), y2: round1(q.y2 + my) } : q)),
           };
         }) };
       }
@@ -1627,6 +1652,16 @@ export function LogoStudioView({
     }
   };
 
+  /** Is this region already set the way the pen would set it (visibly filled for Add, cut out for Cut)? Then a click erases it instead. */
+  const penFaceIsSet = (x: number, y: number, d: LogoDoc = doc): boolean => {
+    if (!d.guides) return false;
+    const key = conditionKey(conditionsAt(d.guides, x, y));
+    const wanted: 'add' | 'cut' = opMode === 'cut' ? 'cut' : 'add';
+    const mine = (d.fills ?? []).filter((f) => conditionKey(f.cond) === key && f.op === wanted);
+    if (mine.length === 0) return false;
+    return wanted === 'cut' ? true : pointInPathD(d === doc ? compiled.pathD : compileLogo(d).pathD, x, y);
+  };
+
   /** Fill pen: a click fills the region under the pointer, dragging paints on, clicking a filled region erases it. */
   const penApply = (x: number, y: number) => {
     const g = guideGesture.current;
@@ -1636,16 +1671,14 @@ export function LogoStudioView({
     if (g.painted.has(key)) return;
     g.painted.add(key);
     const fills = g.doc.fills ?? [];
-    const idx = fills.findIndex((f) => conditionKey(f.cond) === key);
-    let next = fills;
     const wanted: 'add' | 'cut' = opMode === 'cut' ? 'cut' : 'add';
-    if (g.mode === 'paint' && idx < 0) {
-      next = [...fills, { id: newGuideId('fill'), op: wanted, cond, seed: [round1(x), round1(y)] as [number, number] }];
-    } else if (g.mode === 'paint' && fills[idx].op !== wanted) {
-      // the region was filled with the other operation (for example cut): painting it again switches it
-      next = fills.map((f, i) => (i === idx ? { ...f, op: wanted } : f));
-    } else if (g.mode === 'erase' && idx >= 0) {
-      next = fills.filter((_, i) => i !== idx);
+    const same = (f: LogoFill) => conditionKey(f.cond) === key;
+    let next = fills;
+    if (g.mode === 'erase') {
+      if (fills.some(same)) next = fills.filter((f) => !same(f));
+    } else if (!penFaceIsSet(x, y, g.snapshot)) {
+      // latest action wins: drop older fills of this region (also ones that are hidden under a later cut) and add a fresh one
+      next = [...fills.filter((f) => !same(f)), { id: newGuideId('fill'), op: wanted, cond, seed: [round1(x), round1(y)] as [number, number] }];
     }
     if (next !== fills) {
       g.doc = { ...g.doc, fills: next.length > 0 ? next : undefined };
@@ -1659,9 +1692,7 @@ export function LogoStudioView({
     e.currentTarget.setPointerCapture(e.pointerId);
     const key = conditionKey(conditionsAt(guides, x, y));
     // Fill mode toggles like before: a click on an unfilled region fills it, a click on a region filled the same way erases it
-    const existing = (doc.fills ?? []).find((f) => conditionKey(f.cond) === key);
-    const wanted: 'add' | 'cut' = opMode === 'cut' ? 'cut' : 'add';
-    const mode = e.altKey || penMode === 'erase' ? 'erase' : existing && existing.op === wanted ? 'erase' : 'paint';
+    const mode = e.altKey || penMode === 'erase' ? 'erase' : penFaceIsSet(x, y) ? 'erase' : 'paint';
     guideGesture.current = { type: 'pen', mode, painted: new Set(), snapshot: doc, doc };
     penApply(x, y);
   };
@@ -1673,8 +1704,7 @@ export function LogoStudioView({
       return;
     }
     const cond = conditionsAt(g, x, y);
-    const key = conditionKey(cond);
-    const filled = (doc.fills ?? []).some((f) => conditionKey(f.cond) === key);
+    const filled = penFaceIsSet(x, y);
     const d = pathsToD(regionPaths(g, cond, [x, y]));
     setPenHover((prev) => (prev && prev.d === d && prev.filled === filled ? prev : { d, filled }));
   };
@@ -3103,7 +3133,7 @@ export function LogoStudioView({
           )}
           {(tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (
             <div className="pointer-events-none absolute inset-x-2 bottom-2 rounded-md bg-neutral-900/85 px-3 py-2 text-xs text-neutral-50" role="status">
-              {tool === 'guide-circle' && 'Guide circle: drag from the centre. Snaps to centres, intersections and tangents (Alt = free). Drag a centre or rim to edit; Delete removes the selected guide.'}
+              {tool === 'guide-circle' && 'Guide circle: drag from the centre. Snaps to centres, intersections and tangents (Alt = free). Drag a circle to move it; select it, then drag a square handle to resize. Delete removes the selected guide.'}
               {tool === 'guide-line' && 'Guide line: drag from one point to another (Shift = 15° steps). Drag an end point or the line to edit.'}
               {tool === 'pen' &&
                 (guideCount(doc.guides) === 0
