@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import {
+  flipLogoDoc,
   CENTER,
   LOGO_TEMPLATES,
   LogoDoc,
@@ -29,6 +30,7 @@ import {
   mirrorShapesAcrossCanvas,
   snapToGrid,
 } from '../lib/logoEngine';
+import { applyStack, buildStack, moveTokens } from '../lib/logoStack';
 import {
   MAX_GUIDES,
   GuideCircle,
@@ -563,7 +565,7 @@ export function LogoStudioView({
   const [penHover, setPenHover] = useState<{ d: string; filled: boolean } | null>(null);
   const [selGuides, setSelGuides] = useState<string[]>([]);
   const [selFills, setSelFills] = useState<string[]>([]);
-  const [penMode, setPenMode] = useState<'fill' | 'erase'>('fill');
+  const [penMode, setPenMode] = useState<'fill' | 'cut' | 'erase'>('fill');
   const modsRef = useRef(false);
   const keepGuidesRef = useRef(false);
   const [spiral, setSpiral] = useState({ r0: 380, ratio: 0.618, count: 7, angle: 0 });
@@ -1748,12 +1750,63 @@ export function LogoStudioView({
     const tg = <T extends { id: string; hidden?: boolean }>(it: T): T => (it.id === id ? { ...it, hidden: !it.hidden } : it);
     commitDoc({ ...doc, guides: { circles: g.circles.map(tg), lines: g.lines.map(tg) } });
   };
+  // Drag & drop in the layer list: drop a row above / below another row (shapes, guides and fills share one stack)
+  const [dragTokens, setDragTokens] = useState<string[] | null>(null);
+  const [dropHint, setDropHint] = useState<{ key: string; above: boolean } | null>(null);
+  const performDrop = (rowIds: string[], above: boolean) => {
+    if (!dragTokens || dragTokens.length === 0) return;
+    const stack = buildStack(doc);
+    const pos = (id: string) => stack.findIndex((t) => t.id === id);
+    const inRow = rowIds.filter((id) => pos(id) >= 0).sort((a, b) => pos(a) - pos(b));
+    if (inRow.length === 0) return;
+    const targetId = above ? inRow[inRow.length - 1] : inRow[0];
+    const next = moveTokens(stack, dragTokens, targetId, above);
+    if (next.some((t, i) => t.id !== stack[i].id)) commitDoc(applyStack(doc, next));
+  };
+  const rowDnd = (rowIds: string[]) => ({
+    draggable: true,
+    onDragStart: (e: DragEvent<HTMLElement>) => {
+      e.stopPropagation();
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', 'layer');
+      setDragTokens(rowIds);
+    },
+    onDragEnd: () => {
+      setDragTokens(null);
+      setDropHint(null);
+    },
+    onDragOver: (e: DragEvent<HTMLElement>) => {
+      if (!dragTokens) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const r = e.currentTarget.getBoundingClientRect();
+      const above = e.clientY < r.top + r.height / 2;
+      setDropHint((prev) => (prev && prev.key === rowIds[0] && prev.above === above ? prev : { key: rowIds[0], above }));
+    },
+    onDrop: (e: DragEvent<HTMLElement>) => {
+      if (!dragTokens) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const r = e.currentTarget.getBoundingClientRect();
+      performDrop(rowIds, e.clientY < r.top + r.height / 2);
+      setDragTokens(null);
+      setDropHint(null);
+    },
+  });
+  const dropClass = (rowIds: string[]) =>
+    dragTokens && dropHint && dropHint.key === rowIds[0] && !dragTokens.includes(rowIds[0])
+      ? dropHint.above
+        ? ' shadow-[0_-3px_0_0_#2563eb]'
+        : ' shadow-[0_3px_0_0_#2563eb]'
+      : dragTokens && dragTokens.includes(rowIds[0])
+        ? ' opacity-40'
+        : '';
   const renderGuideRow = (kind: 'circle' | 'line', it: GuideCircle | GuideLine, i: number) => {
     const slot = guideSlot(it);
     const on = selectedGuideId === it.id;
     const label = kind === 'circle' ? `Guide circle ${i + 1} · r ${Math.round((it as GuideCircle).r)}` : `Guide line ${i + 1}`;
     return (
-      <li key={it.id} className={`flex flex-wrap items-center gap-0.5 rounded-md border pl-1 ${on ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'} ${it.hidden ? 'opacity-60' : ''}`}>
+      <li key={it.id} {...rowDnd([it.id])} className={`flex flex-wrap items-center gap-0.5 rounded-md border pl-1 ${on ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'} ${it.hidden ? 'opacity-60' : ''}${dropClass([it.id])}`}>
         <button type="button" onClick={(e) => pickGuide(it.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selGuides.includes(it.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
           {kind === 'circle' ? <GuideCircleIcon className="w-4 h-4 shrink-0 text-neutral-500" /> : <GuideLineIcon className="w-4 h-4 shrink-0 text-neutral-500" />}
           <span className={`truncate ${it.hidden ? 'line-through' : ''}`}>{label}</span>
@@ -1795,7 +1848,7 @@ export function LogoStudioView({
     const i = (doc.fills ?? []).findIndex((x) => x.id === f.id);
     const slot = fillSlot(f);
     return (
-      <li key={f.id} className={`flex items-center gap-0.5 rounded-md border pl-1 ${selFills.includes(f.id) ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}`}>
+      <li key={f.id} {...rowDnd([f.id])} className={`flex items-center gap-0.5 rounded-md border pl-1 ${selFills.includes(f.id) ? 'border-orange-500 bg-orange-50/60' : 'border-neutral-200'}${dropClass([f.id])}`}>
         <button type="button" onClick={(e) => pickFill(f.id, e.shiftKey || e.ctrlKey || e.metaKey)} aria-pressed={selFills.includes(f.id)} className="t-press flex-1 min-w-0 inline-flex items-center gap-2 min-h-[48px] px-1 text-left text-xs text-neutral-800">
           <FillPenIcon className="w-4 h-4 shrink-0 text-neutral-500" />
           <span className="truncate">Fill {i + 1}</span>
@@ -2107,7 +2160,7 @@ export function LogoStudioView({
   /** Is this region already set the way the pen would set it (visibly filled for Add, cut out for Cut)? Then a click erases it instead. */
   const penFaceIsSet = (x: number, y: number, d: LogoDoc = doc): boolean => {
     if (!d.guides) return false;
-    const wanted: 'add' | 'cut' = opMode === 'cut' ? 'cut' : 'add';
+    const wanted: 'add' | 'cut' = penMode === 'cut' ? 'cut' : 'add';
     const mine = fillsAt(d.guides, d.fills, x, y).filter((f) => f.op === wanted);
     if (mine.length === 0) return false;
     return wanted === 'cut' ? true : pointInPathD(d === doc ? compiled.pathD : compileLogo(d).pathD, x, y);
@@ -2123,7 +2176,7 @@ export function LogoStudioView({
     if (g.painted.has(faceKey)) return;
     g.painted.add(faceKey);
     const fills = g.doc.fills ?? [];
-    const wanted: 'add' | 'cut' = opMode === 'cut' ? 'cut' : 'add';
+    const wanted: 'add' | 'cut' = penMode === 'cut' ? 'cut' : 'add';
     // only fills of exactly this piece count (a condition can describe several separate pieces)
     const here = new Set(fillsAt(g.doc.guides, fills, x, y).map((f) => f.id));
     let next = fills;
@@ -3381,11 +3434,11 @@ export function LogoStudioView({
             {selectedFillD && (
               <path d={selectedFillD} fill="none" stroke="#ea580c" strokeWidth={3} strokeDasharray="10 6" fillRule="evenodd" className="pointer-events-none" />
             )}
-            {tool === 'pen' && penHover && penHover.d && (penMode === 'fill' || penHover.filled) && (
+            {tool === 'pen' && penHover && penHover.d && (penMode !== 'erase' || penHover.filled) && (
               <path
                 d={penHover.d}
-                fill={penMode === 'erase' || penHover.filled ? 'rgba(220,38,38,0.28)' : 'rgba(37,99,235,0.3)'}
-                stroke={penMode === 'erase' || penHover.filled ? '#dc2626' : '#2563eb'}
+                fill={penMode === 'erase' || penHover.filled ? 'rgba(220,38,38,0.28)' : penMode === 'cut' ? 'rgba(217,119,6,0.3)' : 'rgba(37,99,235,0.3)'}
+                stroke={penMode === 'erase' || penHover.filled ? '#dc2626' : penMode === 'cut' ? '#d97706' : '#2563eb'}
                 strokeWidth={2}
                 fillRule="evenodd"
                 className="pointer-events-none"
@@ -3747,17 +3800,17 @@ export function LogoStudioView({
           </div>
           {tool === 'pen' && (
             <div className="absolute left-6 top-6 lg:left-[4.75rem] lg:top-3 inline-flex p-1 rounded-md bg-surface/95 border border-neutral-200 shadow-elevation-2 gap-1" role="group" aria-label="Pen mode">
-              {(['fill', 'erase'] as const).map((m) => (
+              {(['fill', 'cut', 'erase'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => setPenMode(m)}
                   aria-pressed={penMode === m}
                   className={`t-press px-3 min-h-[48px] min-w-[48px] rounded-sm text-xs font-medium transition-colors ${
-                    penMode === m ? (m === 'erase' ? 'bg-red-600 text-white' : 'bg-neutral-900 text-neutral-50') : 'text-neutral-700 hover:bg-neutral-100'
+                    penMode === m ? (m === 'erase' ? 'bg-red-600 text-white' : m === 'cut' ? 'bg-amber-600 text-white' : 'bg-neutral-900 text-neutral-50') : 'text-neutral-700 hover:bg-neutral-100'
                   }`}
                 >
-                  {m === 'fill' ? (opMode === 'cut' ? 'Cut' : 'Fill') : 'Erase'}
+                  {m === 'fill' ? 'Fill' : m === 'cut' ? 'Cut' : 'Erase'}
                 </button>
               ))}
             </div>
@@ -4357,6 +4410,10 @@ export function LogoStudioView({
                           </button>
                         ))}
                       </div>
+                      <div className="grid grid-cols-2 gap-2 pt-2" role="group" aria-label="Flip the whole logo">
+                        <button type="button" onClick={() => commitDoc(flipLogoDoc(doc, 'x'))} title="Flip the whole logo (shapes, guides, fills) left ↔ right" className="t-press min-h-[48px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-800 hover:bg-neutral-50">Flip ↔</button>
+                        <button type="button" onClick={() => commitDoc(flipLogoDoc(doc, 'y'))} title="Flip the whole logo (shapes, guides, fills) top ↕ bottom" className="t-press min-h-[48px] rounded-md border border-neutral-200 bg-surface text-xs font-medium text-neutral-800 hover:bg-neutral-50">Flip ↕</button>
+                      </div>
                     </div>
 
                     {/* Construction: guides, spiral generator, fill pen */}
@@ -4806,11 +4863,12 @@ export function LogoStudioView({
                         return (
                           <li
                             key={`grp-${entry.groupId}`}
+                            {...rowDnd(groupShapeIds)}
                             className={`rounded-md border overflow-hidden transition-colors ${
                               allGroupSelected
                                 ? 'border-neutral-900 bg-neutral-50'
                                 : 'border-neutral-200 bg-surface'
-                            }`}
+                            }${dropClass(groupShapeIds)}`}
                           >
                             <div
                               className={`flex items-center gap-0.5 px-1 py-1 min-h-[44px] bg-neutral-50/90 ${
@@ -4999,11 +5057,12 @@ export function LogoStudioView({
                       return (
                         <li
                           key={shape.id}
+                          {...rowDnd([shape.id])}
                           className={`flex items-center gap-1 px-1.5 py-1 min-h-[44px] rounded-md border transition-colors ${
                             active
                               ? 'border-neutral-900 bg-neutral-100'
                               : 'border-neutral-200 bg-surface hover:bg-neutral-50'
-                          } ${isHidden ? 'opacity-55' : ''}`}
+                          } ${isHidden ? 'opacity-55' : ''}${dropClass([shape.id])}`}
                         >
                           <button
                             type="button"

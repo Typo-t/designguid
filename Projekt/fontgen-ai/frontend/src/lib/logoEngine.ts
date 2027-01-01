@@ -709,6 +709,41 @@ function buildHealthChecks(
   ];
 }
 
+/** Flips the whole logo (shapes, guides, fills) on the canvas centre line. A mirrored line reverses its handedness, so line conditions swap sides. */
+export function flipLogoDoc(doc: LogoDoc, axis: 'x' | 'y'): LogoDoc {
+  const fx = (x: number) => (axis === 'x' ? VIEWBOX_SIZE - x : x);
+  const fy = (y: number) => (axis === 'y' ? VIEWBOX_SIZE - y : y);
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const lineIds = new Set((doc.guides?.lines ?? []).map((l) => l.id));
+  return {
+    ...doc,
+    shapes: doc.shapes.map((sh) => ({
+      ...sh,
+      x: r1(fx(sh.x)),
+      y: r1(fy(sh.y)),
+      ...(sh.rotation !== undefined ? { rotation: r1(sh.kind === 'line' || axis === 'x' ? -(sh.rotation ?? 0) : 180 - (sh.rotation ?? 0)) } : axis === 'y' && sh.kind !== 'line' ? { rotation: 180 } : {}),
+      ...(sh.points ? { points: sh.points.map(([px, py]): [number, number] => [r1(fx(px)), r1(fy(py))]) } : {}),
+    })),
+    ...(doc.guides
+      ? {
+          guides: {
+            circles: doc.guides.circles.map((c) => ({ ...c, cx: r1(fx(c.cx)), cy: r1(fy(c.cy)) })),
+            lines: doc.guides.lines.map((l) => ({ ...l, x1: r1(fx(l.x1)), y1: r1(fy(l.y1)), x2: r1(fx(l.x2)), y2: r1(fy(l.y2)) })),
+          },
+        }
+      : {}),
+    ...(doc.fills
+      ? {
+          fills: doc.fills.map((f) => ({
+            ...f,
+            seed: [r1(fx(f.seed[0])), r1(fy(f.seed[1]))] as [number, number],
+            cond: f.cond.map((c) => (lineIds.has(c.id) ? { ...c, side: !c.side } : c)),
+          })),
+        }
+      : {}),
+  };
+}
+
 export function compileLogo(doc: LogoDoc): CompiledLogo {
   const visibleExpanded: LogoShape[] = [];
   let accum: CPath[] = [];
