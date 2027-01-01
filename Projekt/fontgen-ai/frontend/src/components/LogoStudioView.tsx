@@ -380,6 +380,38 @@ export function LogoStudioView({
       return true;
     }
   });
+  // Full-height workspace on desktop: the grid fills the viewport below the header, the canvas is the largest square that fits
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const headerBarRef = useRef<HTMLElement | null>(null);
+  const canvasAreaRef = useRef<HTMLDivElement | null>(null);
+  const [canvasSide, setCanvasSide] = useState<number | null>(null);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const layout = () => {
+      const ws = workspaceRef.current;
+      if (!ws) return;
+      if (!mq.matches) {
+        ws.style.height = '';
+        setCanvasSide(null);
+        return;
+      }
+      const top = ws.getBoundingClientRect().top + window.scrollY;
+      ws.style.height = `${Math.max(460, Math.floor(window.innerHeight - top - 12))}px`;
+      const area = canvasAreaRef.current;
+      if (area) setCanvasSide(Math.max(280, Math.floor(Math.min(area.clientWidth, area.clientHeight))));
+    };
+    layout();
+    const ro = new ResizeObserver(layout);
+    if (headerBarRef.current) ro.observe(headerBarRef.current);
+    if (canvasAreaRef.current) ro.observe(canvasAreaRef.current);
+    window.addEventListener('resize', layout);
+    mq.addEventListener('change', layout);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', layout);
+      mq.removeEventListener('change', layout);
+    };
+  }, [panelOpen]);
   const togglePanel = useCallback(() => {
     setPanelOpen((v) => {
       try {
@@ -2725,6 +2757,7 @@ export function LogoStudioView({
 
       {/* ZONE 1 — Slim Top Canvas Bar */}
       <header
+        ref={headerBarRef}
         className="px-1 flex flex-wrap items-center justify-between gap-2 min-w-0"
         aria-label="Logo Studio Header"
       >
@@ -2887,10 +2920,10 @@ export function LogoStudioView({
       </header>
 
       {/* MAIN WORKSPACE — Zone 2 (Dominant Canvas ~68%) + Zone 3 (Tabbed Inspector ~32%) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4 items-start">
+      <div ref={workspaceRef} className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4 items-start lg:items-stretch lg:grid-rows-[minmax(0,1fr)]">
       {/* ZONE 2 — Dominant Canvas + Floating Bottom Tool Pill */}
       <section
-        className={`${panelOpen ? 'lg:col-span-8 xl:col-span-9' : 'lg:col-span-12'} min-w-0 relative bg-surface border border-neutral-200 rounded-lg p-1.5 sm:p-2`}
+        className={`${panelOpen ? 'lg:col-span-8 xl:col-span-9' : 'lg:col-span-12'} min-w-0 relative bg-surface border border-neutral-200 rounded-lg p-1.5 sm:p-2 lg:h-full lg:min-h-0 lg:flex lg:flex-col`}
         aria-label="Logo Studio Canvas"
       >
         {/* Interactive SVG Canvas */}
@@ -2898,13 +2931,14 @@ export function LogoStudioView({
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className={`relative rounded-md border overflow-hidden bg-white transition-colors ${
+          ref={canvasAreaRef}
+          className={`relative rounded-md border overflow-hidden bg-white transition-colors lg:flex-1 lg:min-h-0 lg:flex lg:items-center lg:justify-center ${
             isDraggingFile
               ? 'border-primary-600 ring-2 ring-primary-200'
               : 'border-neutral-200'
           }`}
         >
-          <div className="relative mx-auto w-full max-w-[68svh]">
+          <div className="relative mx-auto w-full max-w-[68svh] lg:max-w-none" style={canvasSide ? { width: canvasSide, height: canvasSide } : undefined}>
           <svg
             ref={svgRef}
             viewBox={`0 0 ${VIEWBOX_SIZE} ${VIEWBOX_SIZE}`}
@@ -2916,7 +2950,7 @@ export function LogoStudioView({
               setPenHover(null);
             }}
             onDoubleClick={handleCanvasDoubleClick}
-            className={`block aspect-square w-full max-h-[58svh] sm:max-h-[calc(100svh-170px)] min-h-[280px] sm:min-h-[420px] mx-auto select-none touch-none ${
+            className={`block aspect-square w-full max-h-[58svh] sm:max-h-[calc(100svh-170px)] min-h-[280px] sm:min-h-[420px] lg:max-h-none lg:min-h-0 lg:h-full mx-auto select-none touch-none ${
               traceEdit ? 'cursor-move' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair'
             }`}
             role="application"
@@ -3605,8 +3639,8 @@ export function LogoStudioView({
       </section>
 
       {/* ZONE 3 — ONE Clean Right-Side Tabbed Inspector */}
-      <aside className={`lg:col-span-4 xl:col-span-3 min-w-0 lg:sticky lg:top-20 ${panelOpen ? '' : 'lg:hidden'}`} aria-label="Logo Inspector">
-        <div className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 overflow-hidden min-w-0">
+      <aside className={`lg:col-span-4 xl:col-span-3 min-w-0 lg:h-full lg:min-h-0 ${panelOpen ? '' : 'lg:hidden'}`} aria-label="Logo Inspector">
+        <div className="bg-surface border border-neutral-200 rounded-lg shadow-elevation-1 overflow-hidden min-w-0 lg:h-full lg:flex lg:flex-col">
           {/* 3 Crisp Inspector Tabs */}
           <div
             className="grid grid-cols-3 border-b border-neutral-200 bg-surface-subtle min-w-0"
@@ -3657,7 +3691,7 @@ export function LogoStudioView({
           {/* Tab Body */}
           <div
             role="tabpanel"
-            className="p-4 space-y-4 min-w-0 overflow-x-hidden lg:max-h-[calc(100svh-10rem)] lg:overflow-y-auto"
+            className="p-4 space-y-4 min-w-0 overflow-x-hidden lg:flex-1 lg:min-h-0 lg:overflow-y-auto"
           >
             {/* TAB 1: DESIGN (Context-Sensitive) */}
             {inspectorTab === 'design' && (

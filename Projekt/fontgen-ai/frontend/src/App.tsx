@@ -511,7 +511,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
 
       <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-sm border-b border-neutral-200">
-        <div className="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[56px] py-1 lg:py-2 flex items-center justify-between gap-3">
+        <div className={`${view === 'logo' ? '' : 'max-w-[1800px] mx-auto'} px-4 sm:px-6 ${view === 'logo' ? 'lg:px-3' : 'lg:px-8'} min-h-[56px] py-1 lg:py-2 flex items-center justify-between gap-3`}>
           <button
             type="button"
             onClick={() => switchView('knowledge')}
@@ -779,7 +779,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       )}
 
       {view === 'logo' && (
-        <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 pb-24 lg:pb-8">
+        <main className="flex-1 w-full px-2 sm:px-3 pt-2 sm:pt-3 pb-24 lg:pb-3">
           <LogoStudioView
             brandName={familyName}
             previewFontFamily={rendered ? 'FontGenPreview' : undefined}
@@ -1099,12 +1099,14 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
         </main>
       )}
 
+      {view !== 'logo' && (
       <footer className="bg-surface-subtle border-t border-neutral-200 mt-auto hidden lg:block">
         <div className="max-w-[var(--content-max)] mx-auto px-[var(--gutter-inline)] py-3.5 flex items-center justify-between text-xs text-neutral-500">
           <span>Runs 100% locally in your browser.</span>
           <span>No data leaves your device unless you publish a typeface to the library.</span>
         </div>
       </footer>
+      )}
 
       <nav
         aria-label="Primary mobile"
