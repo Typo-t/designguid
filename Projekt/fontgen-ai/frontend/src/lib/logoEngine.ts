@@ -805,13 +805,15 @@ export function compileLogo(doc: LogoDoc): CompiledLogo {
 
   const fills = doc.fills ?? [];
   const shapeIds = new Set(doc.shapes.map((sh) => sh.id));
-  for (const f of fills) if (f.after === null) applyFill(f);
+  // legacy Add fills (no anchor) sit below every layer, so layers above them (e.g. a Cut circle) can cut them; legacy Cut fills stay on top
+  const atStart = (f: (typeof fills)[number]) => f.after === null || (f.after === undefined && f.op === 'add');
+  for (const f of fills) if (atStart(f)) applyFill(f);
   for (const shape of doc.shapes) {
     processShape(shape);
     for (const f of fills) if (f.after === shape.id) applyFill(f);
   }
   // legacy fills (no anchor) and fills whose anchor layer is gone are applied last
-  for (const f of fills) if (f.after === undefined || (f.after !== null && !shapeIds.has(f.after))) applyFill(f);
+  for (const f of fills) if ((f.after === undefined && f.op === 'cut') || (typeof f.after === 'string' && !shapeIds.has(f.after))) applyFill(f);
 
   if (accum.length === 0) {
     return {

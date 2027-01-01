@@ -1612,7 +1612,7 @@ export function LogoStudioView({
   const fillSlot = (f: LogoFill): number => {
     const n = doc.shapes.length;
     if (f.after === null) return -1;
-    if (f.after === undefined) return n - 1;
+    if (f.after === undefined) return f.op === 'add' ? -1 : n - 1;
     const idx = doc.shapes.findIndex((sh) => sh.id === f.after);
     return idx >= 0 ? idx : n - 1;
   };
