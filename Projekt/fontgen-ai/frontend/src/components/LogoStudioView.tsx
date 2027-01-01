@@ -41,6 +41,9 @@ import {
   exportConstructionSvg,
   faceKeyAt,
   fillsAt,
+  foldPointForSymmetry,
+  mirroredGuides,
+  withMirroredGuides,
   guideCount,
   guideSnapPoints,
   pathsToD,
@@ -227,6 +230,32 @@ const OP_SHORT_LABEL: Record<LogoOperation, string> = {
   cut: 'Cut',
   intersect: 'Int',
 };
+
+/** Slot of a stacked item: -1 = below every layer, k = right above layer k (applied after it). Legacy Add fills sit at the bottom. */
+function stackSlot(shapes: LogoShape[], after: string | null | undefined, op?: 'add' | 'cut'): number {
+  const n = shapes.length;
+  if (after === null) return -1;
+  if (after === undefined) return op === 'add' ? -1 : n - 1;
+  const idx = shapes.findIndex((sh) => sh.id === after);
+  return idx >= 0 ? idx : n - 1;
+}
+
+/** Guides and fills at one slot, in the order the layer list shows them (top to bottom). */
+function stackItemsAtSlot(d: LogoDoc, slot: number): { kind: 'circle' | 'line' | 'fill'; id: string }[] {
+  const out: { kind: 'circle' | 'line' | 'fill'; id: string }[] = [];
+  for (const c of d.guides?.circles ?? []) if (stackSlot(d.shapes, c.after) === slot) out.push({ kind: 'circle', id: c.id });
+  for (const l of d.guides?.lines ?? []) if (stackSlot(d.shapes, l.after) === slot) out.push({ kind: 'line', id: l.id });
+  for (const f of d.fills ?? []) if (stackSlot(d.shapes, f.after, f.op) === slot) out.push({ kind: 'fill', id: f.id });
+  return out;
+}
+
+function restackItem(d: LogoDoc, item: { kind: 'circle' | 'line' | 'fill'; id: string }, after: string | null): LogoDoc {
+  const set = <T extends { id: string }>(it: T): T => (it.id === item.id ? { ...it, after } : it);
+  if (item.kind === 'fill') return { ...d, fills: (d.fills ?? []).map(set) };
+  const g = d.guides;
+  if (!g) return d;
+  return { ...d, guides: { circles: item.kind === 'circle' ? g.circles.map(set) : g.circles, lines: item.kind === 'line' ? g.lines.map(set) : g.lines } };
+}
 
 /** A fill is stacked right after one shape. When that shape is deleted, the fill slides down to the next shape below it. */
 function reanchorFills(prev: LogoDoc, next: LogoDoc): LogoDoc {
@@ -810,6 +839,17 @@ export function LogoStudioView({
 
   const moveLayer = useCallback(
     (index: number, delta: 1 | -1) => {
+      // a shape first passes the guides / fills that sit right next to it in the list, then it swaps with the next shape
+      const neighbours = stackItemsAtSlot(doc, delta === 1 ? index : index - 1);
+      if (neighbours.length > 0) {
+        if (delta === 1) {
+          const item = neighbours[neighbours.length - 1];
+          commitDoc(restackItem(doc, item, index > 0 ? doc.shapes[index - 1].id : null));
+        } else {
+          commitDoc(restackItem(doc, neighbours[0], doc.shapes[index].id));
+        }
+        return;
+      }
       const targetIndex = index + delta;
       if (targetIndex < 0 || targetIndex >= doc.shapes.length) return;
       const nextShapes = [...doc.shapes];
@@ -1558,7 +1598,7 @@ export function LogoStudioView({
   const newGuideId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
 
   const snapIn = (guides: LogoGuides | undefined, x: number, y: number, alt: boolean): [number, number] =>
-    alt ? [round1(x), round1(y)] : snapToGuides(x, y, guides, 14 * viewU) ?? snapToGrid(x, y, doc.grid, doc.gridSteps);
+    alt ? [round1(x), round1(y)] : snapToGuides(x, y, withMirroredGuides(guides, doc.symmetry), 14 * viewU) ?? snapToGrid(x, y, doc.grid, doc.gridSteps);
   const snapPoint = (x: number, y: number, alt: boolean) => snapIn(doc.guides, x, y, alt);
 
   const withGuides = (next: LogoGuides): LogoDoc => ({ ...doc, guides: guideCount(next) > 0 ? next : undefined });
@@ -1689,20 +1729,8 @@ export function LogoStudioView({
 
   /** Editor for the selected guide: numbers, golden scaling, straighten, duplicate, delete. */
   // Fill stacking: slot -1 = below every layer, slot k = right above layer k (applied after it)
-  const fillSlot = (f: LogoFill): number => {
-    const n = doc.shapes.length;
-    if (f.after === null) return -1;
-    if (f.after === undefined) return f.op === 'add' ? -1 : n - 1;
-    const idx = doc.shapes.findIndex((sh) => sh.id === f.after);
-    return idx >= 0 ? idx : n - 1;
-  };
-  const guideSlot = (g: { after?: string | null }): number => {
-    const n = doc.shapes.length;
-    if (g.after === null) return -1;
-    if (g.after === undefined) return n - 1;
-    const idx = doc.shapes.findIndex((sh) => sh.id === g.after);
-    return idx >= 0 ? idx : n - 1;
-  };
+  const fillSlot = (f: LogoFill): number => stackSlot(doc.shapes, f.after, f.op);
+  const guideSlot = (g: { after?: string | null }): number => stackSlot(doc.shapes, g.after);
   const moveGuideRow = (id: string, dir: 1 | -1) => {
     const g = doc.guides;
     if (!g) return;
@@ -1862,7 +1890,7 @@ export function LogoStudioView({
   /** Moving a guide: snaps to guide points and grid points only when they are close, otherwise it follows the pointer freely. */
   const snapMove = (guides: LogoGuides | undefined, x: number, y: number, alt: boolean): [number, number] => {
     if (alt) return [round1(x), round1(y)];
-    const gp = snapToGuides(x, y, guides, 12 * viewU);
+    const gp = snapToGuides(x, y, withMirroredGuides(guides, doc.symmetry), 12 * viewU);
     if (gp) return gp;
     const [gx, gy] = snapToGrid(x, y, doc.grid, doc.gridSteps);
     return Math.hypot(gx - x, gy - y) <= 12 ? [gx, gy] : [round1(x), round1(y)];
@@ -2086,9 +2114,10 @@ export function LogoStudioView({
   };
 
   /** Fill pen: a click fills the region under the pointer, dragging paints on, clicking a filled region erases it. */
-  const penApply = (x: number, y: number) => {
+  const penApply = (x0: number, y0: number) => {
     const g = guideGesture.current;
     if (!g || g.type !== 'pen' || !g.doc.guides) return;
+    const [x, y] = foldPointForSymmetry(g.doc.guides, g.doc.symmetry, x0, y0);
     const cond = conditionsAt(g.doc.guides, x, y);
     const faceKey = faceKeyAt(g.doc.guides, x, y);
     if (g.painted.has(faceKey)) return;
@@ -2110,7 +2139,8 @@ export function LogoStudioView({
     }
   };
 
-  const beginPen = (x: number, y: number, e: ReactPointerEvent<SVGSVGElement>) => {
+  const beginPen = (x0: number, y0: number, e: ReactPointerEvent<SVGSVGElement>) => {
+    const [x, y] = foldPointForSymmetry(doc.guides, doc.symmetry, x0, y0);
     const guides = doc.guides;
     if (!guides || guideCount(guides) === 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -2121,7 +2151,8 @@ export function LogoStudioView({
     penApply(x, y);
   };
 
-  const updatePenHover = (x: number, y: number) => {
+  const updatePenHover = (x0: number, y0: number) => {
+    const [x, y] = foldPointForSymmetry(doc.guides, doc.symmetry, x0, y0);
     const g = doc.guides;
     if (!g || guideCount(g) === 0) {
       setPenHover(null);
@@ -3333,6 +3364,20 @@ export function LogoStudioView({
                 })}
               </g>
             )}
+            {doc.guides && doc.symmetry !== 'none' && (showGuides || tool === 'guide-circle' || tool === 'guide-line' || tool === 'pen') && (() => {
+              const m = mirroredGuides(doc.guides, doc.symmetry);
+              return (
+                <g className="pointer-events-none" aria-hidden="true" opacity={0.5}>
+                  {m.circles.map((c) => (
+                    <circle key={c.id} cx={c.cx} cy={c.cy} r={c.r} fill="none" stroke="#2563eb" strokeWidth={1.5} strokeDasharray="6 5" />
+                  ))}
+                  {m.lines.map((l) => {
+                    const dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy) || 1;
+                    return <line key={l.id} x1={l.x1 - (dx / len) * 3000} y1={l.y1 - (dy / len) * 3000} x2={l.x1 + (dx / len) * 3000} y2={l.y1 + (dy / len) * 3000} stroke="#2563eb" strokeWidth={1.5} strokeDasharray="6 5" />;
+                  })}
+                </g>
+              );
+            })()}
             {selectedFillD && (
               <path d={selectedFillD} fill="none" stroke="#ea580c" strokeWidth={3} strokeDasharray="10 6" fillRule="evenodd" className="pointer-events-none" />
             )}
@@ -4993,7 +5038,7 @@ export function LogoStudioView({
                           <button
                             type="button"
                             onClick={() => moveLayer(index, 1)}
-                            disabled={isTop}
+                            disabled={isTop && stackItemsAtSlot(doc, index).length === 0}
                             title="Bring forward (affect more layers below)"
                             aria-label={`Move ${KIND_LABELS[shape.kind]} up`}
                             className="t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"
@@ -5003,7 +5048,7 @@ export function LogoStudioView({
                           <button
                             type="button"
                             onClick={() => moveLayer(index, -1)}
-                            disabled={isBottom}
+                            disabled={isBottom && stackItemsAtSlot(doc, -1).length === 0}
                             title="Send backward"
                             aria-label={`Move ${KIND_LABELS[shape.kind]} down`}
                             className="t-press inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-30 disabled:pointer-events-none"

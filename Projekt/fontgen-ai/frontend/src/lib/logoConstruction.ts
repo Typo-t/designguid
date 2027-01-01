@@ -12,6 +12,7 @@ import ClipperLib from 'clipper-lib';
 export const CLIP_SCALE = 10;
 const SIZE = 1000;
 const FAR = 3000;
+const round1 = (v: number) => Math.round(v * 10) / 10;
 
 type CPoint = { X: number; Y: number };
 export type CPath = CPoint[];
@@ -264,6 +265,54 @@ export function fillsAt(guides: LogoGuides | undefined, fills: LogoFill[] | unde
 export function faceKeyAt(guides: LogoGuides, x: number, y: number): string {
   const cond = conditionsAt(guides, x, y);
   return conditionKey(cond) + '@' + pathsToD(regionPaths(guides, cond, [x, y])).slice(0, 48);
+}
+
+// ── symmetry ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+type Sym = 'none' | 'vertical' | 'horizontal' | 'quad';
+
+/** Mirrored copies of the guides for the document symmetry (display + snapping; fills are mirrored separately in the compiler). */
+export function mirroredGuides(g: LogoGuides | undefined, sym: Sym): LogoGuides {
+  const out: LogoGuides = { circles: [], lines: [] };
+  if (!g || sym === 'none') return out;
+  const variants: [boolean, boolean][] = sym === 'vertical' ? [[true, false]] : sym === 'horizontal' ? [[false, true]] : [[true, false], [false, true], [true, true]];
+  for (const [mx, my] of variants) {
+    const fx = (x: number) => (mx ? SIZE - x : x);
+    const fy = (y: number) => (my ? SIZE - y : y);
+    const tag = `~${mx ? 'x' : ''}${my ? 'y' : ''}`;
+    for (const c of g.circles) if (!c.hidden) out.circles.push({ id: c.id + tag, cx: round1(fx(c.cx)), cy: round1(fy(c.cy)), r: c.r });
+    for (const l of g.lines) if (!l.hidden) out.lines.push({ id: l.id + tag, x1: round1(fx(l.x1)), y1: round1(fy(l.y1)), x2: round1(fx(l.x2)), y2: round1(fy(l.y2)) });
+  }
+  return out;
+}
+
+/** Guides plus their mirrored copies. */
+export function withMirroredGuides(g: LogoGuides | undefined, sym: Sym): LogoGuides | undefined {
+  if (!g || sym === 'none') return g;
+  const m = mirroredGuides(g, sym);
+  return { circles: [...g.circles, ...m.circles], lines: [...g.lines, ...m.lines] };
+}
+
+/**
+ * Painting on a mirrored half: with a symmetry on, a click in a half that holds none of the original guides is folded back into the
+ * half that does (the fill is mirrored anyway). Guides on both halves: the point is used as it is.
+ */
+export function foldPointForSymmetry(g: LogoGuides | undefined, sym: Sym, x: number, y: number): [number, number] {
+  if (!g || sym === 'none') return [x, y];
+  const pts: [number, number][] = [...g.circles.map((c): [number, number] => [c.cx, c.cy]), ...g.lines.flatMap((l): [number, number][] => [[l.x1, l.y1], [l.x2, l.y2]])];
+  const mid = SIZE / 2;
+  let fx = x, fy = y;
+  if (sym === 'vertical' || sym === 'quad') {
+    const right = pts.some(([px]) => px > mid + 1), left = pts.some(([px]) => px < mid - 1);
+    if (x > mid && left && !right) fx = SIZE - x;
+    else if (x < mid && right && !left) fx = SIZE - x;
+  }
+  if (sym === 'horizontal' || sym === 'quad') {
+    const bottom = pts.some(([, py]) => py > mid + 1), top = pts.some(([, py]) => py < mid - 1);
+    if (y > mid && top && !bottom) fy = SIZE - y;
+    else if (y < mid && bottom && !top) fy = SIZE - y;
+  }
+  return [fx, fy];
 }
 
 // ── snapping ────────────────────────────────────────────────────────────────────────────────────────────────────────
