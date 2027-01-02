@@ -338,7 +338,8 @@ export function BrandKitView({
   } = snap;
 
   const [savedKitId, setSavedKitId] = useState<string | null>(() => initialKit?.id ?? null);
-  const [isDirty, setIsDirty] = useState<boolean>(() => !initialKit && initialRestoredRef.current);
+  // a kit without an id has never been saved (for example one made by the Brand Starter)
+  const [isDirty, setIsDirty] = useState<boolean>(() => (initialKit ? !initialKit.id : initialRestoredRef.current));
 
   const [fontReady, setFontReady] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState(false);
@@ -451,8 +452,8 @@ export function BrandKitView({
         present: cloneSnapshot(buildKitSnapshot(initialKit)),
         future: [],
       });
-      setSavedKitId(initialKit.id);
-      setIsDirty(false);
+      setSavedKitId(initialKit.id || null);
+      setIsDirty(!initialKit.id);
     } else {
       setHistory({
         past: [],

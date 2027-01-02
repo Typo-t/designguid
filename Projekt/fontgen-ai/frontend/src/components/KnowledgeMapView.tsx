@@ -38,6 +38,10 @@ import {
 import { isEditableTarget } from '../lib/draftCache';
 
 export interface KnowledgeMapViewProps {
+  /** open the guide with this path (e.g. 'GUIDES/03_EXECUTION/logo.md'); the nonce re-triggers the same path */
+  openPath?: { path: string; nonce: number } | null;
+  /** shown in the guide reader when the guide was opened from a tool: one click back to where the user came from */
+  backToTool?: { label: string; go: () => void } | null;
   onOpenStudio: () => void;
   ai: KnowledgeAiAccess | null;
   onConnect: () => void;
@@ -511,7 +515,7 @@ function bezierPath(x1: number, y1: number, x2: number, y2: number): string {
   return `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
 }
 
-export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapViewProps) {
+export function KnowledgeMapView({ openPath = null, backToTool = null, onOpenStudio, ai, onConnect }: KnowledgeMapViewProps) {
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['knowledge-index'],
     queryFn: fetchKnowledgeIndex,
@@ -641,6 +645,23 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
     },
     [data]
   );
+  // a tool asked for its guide (the "Guide" button in the header): open that document
+  const handledGuideNonce = useRef(0);
+  useEffect(() => {
+    if (!openPath || !data || openPath.nonce === handledGuideNonce.current) return;
+    for (const category of data.categories) {
+      const doc = category.docs.find((d) => d.path === openPath.path);
+      if (doc) {
+        handledGuideNonce.current = openPath.nonce;
+        setQuery('');
+        setExpandedIds((prev) => (prev.has(category.id) ? prev : new Set(prev).add(category.id)));
+        setHighlightedDocId(doc.id);
+        setSelected({ category, doc });
+        return;
+      }
+    }
+  }, [openPath, data]);
+
 
   const runAiQuestion = useCallback(
     async (rawQuestion: string) => {
@@ -1934,6 +1955,19 @@ export function KnowledgeMapView({ onOpenStudio, ai, onConnect }: KnowledgeMapVi
                   <CloseIcon className="w-5 h-5" />
                 </button>
               </div>
+
+              {backToTool && openPath && selected.doc.path === openPath.path && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelected(null);
+                    backToTool.go();
+                  }}
+                  className="t-press w-full sm:w-auto inline-flex items-center justify-center min-h-[48px] px-4 rounded-md bg-neutral-900 text-neutral-50 text-sm font-semibold hover:bg-neutral-800"
+                >
+                  ← Back to {backToTool.label}
+                </button>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <span className="text-xs text-neutral-500 font-medium">

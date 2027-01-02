@@ -10,6 +10,8 @@ import { GlyphEditor } from './components/GlyphEditor';
 import { SaveDialog } from './components/SaveDialog';
 import { LibraryView } from './components/LibraryView';
 import { KnowledgeMapView } from './components/KnowledgeMapView';
+import { BrandStarter } from './components/BrandStarter';
+import type { StarterPlan } from './lib/brandStarter';
 import { LogoStudioView } from './components/LogoStudioView';
 import { BrandKitView } from './components/BrandKitView';
 import { CameraControl } from './components/CameraControl';
@@ -65,6 +67,13 @@ function getViewFromHash(): View {
   return 'knowledge';
 }
 
+/** The knowledge-base guide that belongs to each tool. */
+const GUIDE_FOR: Partial<Record<View, { path: string; label: string }>> = {
+  studio: { path: 'GUIDES/03_EXECUTION/typography.md', label: 'Typography' },
+  logo: { path: 'GUIDES/03_EXECUTION/logo.md', label: 'Logo' },
+  brand: { path: 'GUIDES/03_EXECUTION/colors.md', label: 'Colours & tokens' },
+};
+
 interface RenderState {
   fontUrl: string;
   paramsUrl: string;
@@ -107,6 +116,17 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
   const [returnToBrandKit, setReturnToBrandKit] = useState<'logo' | 'studio' | null>(null);
   const [confirmReq, setConfirmReq] = useState<Omit<ConfirmDialogProps, 'onCancel'> | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [starterOpen, setStarterOpen] = useState(false);
+  // a guide a tool asked to open (path of the markdown file); the nonce makes repeated requests work
+  const [guideRequest, setGuideRequest] = useState<{ path: string; nonce: number } | null>(null);
+  const [guideFrom, setGuideFrom] = useState<{ view: View; label: string } | null>(null);
+  const [startBannerHidden, setStartBannerHidden] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('brandhub_start_banner_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [studioTab, setStudioTab] = useState<StudioTab>('presets');
   const toolsMenuRef = useRef<HTMLDivElement>(null);
@@ -418,6 +438,58 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
     setFontDirty(false);
   };
 
+  /** Every tool has a matching guide in the knowledge base: "Guide" opens it right there. */
+  const openGuide = (path: string) => {
+    const label = view === 'studio' ? 'Fonts' : view === 'logo' ? 'Logo' : view === 'brand' ? 'Brand Kit' : view === 'library' ? 'Library' : 'Knowledge';
+    setGuideFrom(view === 'knowledge' ? null : { view, label });
+    setGuideRequest((prev) => ({ path, nonce: (prev?.nonce ?? 0) + 1 }));
+    switchView('knowledge');
+  };
+
+  const hideStartBanner = () => {
+    setStartBannerHidden(true);
+    try {
+      window.localStorage.setItem('brandhub_start_banner_v1', '1');
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const applyStarter = (plan: StarterPlan) => {
+    setFontPast((prev) => [...prev.slice(-49), { params, familyName }]);
+    setFontFuture([]);
+    setParams(plan.kit.fontParams);
+    setFamilyName(plan.name);
+    setFontDirty(false);
+    setLogoDoc(plan.logoDoc);
+    setLogoSavedId(null);
+    setLogoDirty(false);
+    setLogoDocKey((k) => k + 1);
+    setActiveBrandKit(plan.kit);
+    setBrandKitKey((k) => k + 1);
+    setBrandDirty(true);
+    setStarterOpen(false);
+    hideStartBanner();
+    switchView('brand');
+  };
+
+  const startBrand = (plan: StarterPlan) => {
+    if (!fontDirty && !logoDirty && !brandDirty) {
+      applyStarter(plan);
+      return;
+    }
+    setStarterOpen(false);
+    setConfirmReq({
+      title: 'Replace your current work?',
+      description: 'The Brand Starter builds a new font, logo and brand kit. Your current drafts are cached locally but the workspace will be overwritten.',
+      discardLabel: 'Replace with the new brand',
+      onDiscard: () => {
+        setConfirmReq(null);
+        applyStarter(plan);
+      },
+    });
+  };
+
   const pickPreset = (preset: Preset) => {
     if (!fontDirty) {
       applyPreset(preset);
@@ -509,6 +581,7 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
       {saving && <SaveDialog params={params} familyName={familyName} onClose={() => setSaving(false)} />}
       {confirmReq && <ConfirmDialog {...confirmReq} onCancel={() => setConfirmReq(null)} />}
       {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
+      {starterOpen && <BrandStarter initialName={familyName === 'Sans' ? '' : familyName} onCreate={startBrand} onClose={() => setStarterOpen(false)} />}
 
       <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-sm border-b border-neutral-200">
         <div className={`${view === 'logo' ? '' : 'max-w-[1800px] mx-auto'} px-4 sm:px-6 ${view === 'logo' ? 'lg:px-3' : 'lg:px-8'} min-h-[56px] py-1 lg:py-2 flex items-center justify-between gap-3`}>
@@ -598,6 +671,21 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
           </nav>
 
           <div className="flex items-center gap-2 min-w-0 shrink-0">
+            {GUIDE_FOR[view] && (
+              <button
+                type="button"
+                onClick={() => openGuide(GUIDE_FOR[view]!.path)}
+                title={`Read the guide: ${GUIDE_FOR[view]!.label}`}
+                aria-label={`Read the guide: ${GUIDE_FOR[view]!.label}`}
+                className="t-press inline-flex items-center gap-2 px-3 min-h-[48px] rounded-md border border-neutral-200 bg-surface hover:bg-neutral-50 text-sm font-medium text-neutral-800"
+              >
+                <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z" />
+                  <path d="M4 5.5v16M9 8h7" />
+                </svg>
+                <span className="hidden sm:inline">Guide</span>
+              </button>
+            )}
             {cameraActive && (
               <button
                 type="button"
@@ -705,6 +793,21 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                     type="button"
                     role="menuitem"
                     onClick={() => {
+                      setStarterOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                    className="t-press w-full flex items-center gap-2.5 px-2.5 min-h-[48px] rounded-md text-left hover:bg-neutral-100 transition-colors"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-neutral-900">Start a brand</span>
+                      <span className="block text-[11px] text-neutral-500">Name + mood: font, colours, logo, kit</span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
                       setCameraActive((prev) => !prev);
                       setToolsMenuOpen(false);
                     }}
@@ -770,7 +873,23 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
 
       {view === 'knowledge' && (
         <main className="flex-1 max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 pb-24 lg:pb-8">
+          {!startBannerHidden && (
+            <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-neutral-200 bg-surface px-4 py-3 shadow-elevation-1" role="region" aria-label="Quick start">
+              <div className="min-w-0 flex-1 basis-[260px]">
+                <p className="text-sm font-semibold text-neutral-900">New here? Start a brand in 30 seconds.</p>
+                <p className="text-xs text-neutral-600">A name and a mood give you a font, colours, a logo mark and a brand kit. The guides below explain the thinking behind each step.</p>
+              </div>
+              <button type="button" onClick={() => setStarterOpen(true)} className="t-press min-h-[48px] px-4 rounded-md bg-neutral-900 text-neutral-50 text-sm font-semibold hover:bg-neutral-800">
+                Start a brand
+              </button>
+              <button type="button" onClick={hideStartBanner} className="t-press min-h-[48px] px-3 rounded-md text-sm font-medium text-neutral-600 hover:bg-neutral-100">
+                Hide
+              </button>
+            </div>
+          )}
           <KnowledgeMapView
+            openPath={guideRequest}
+            backToTool={guideFrom ? { label: guideFrom.label, go: () => switchView(guideFrom.view) } : null}
             onOpenStudio={() => switchView('studio')}
             ai={apiKey ? { apiKey, provider: apiType, model: model || DEFAULT_MODELS[apiType] } : null}
             onConnect={() => setKeyDialog(true)}
@@ -1014,6 +1133,9 @@ function WorkspaceApp({ onLock }: { onLock: () => void }) {
                 onFamily={downloadFamily}
                 onSave={() => setSaving(true)}
               />
+              <button type="button" onClick={() => switchView('logo')} className="t-press mt-3 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[48px] px-4 rounded-md text-sm font-semibold text-primary-700 hover:bg-primary-50">
+                Next: design the logo →
+              </button>
             </PreviewCard>
           </div>
 
